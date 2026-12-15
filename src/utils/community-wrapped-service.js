@@ -1,7 +1,7 @@
 const defaultStore = require('./community-stats-store');
 const defaultLevelingStore = require('./leveling-store');
 
-const WRAPPED_SCHEMA_VERSION = 4;
+const WRAPPED_SCHEMA_VERSION = 5;
 const DEFAULT_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_BATCH_SIZE = 25;
 
@@ -88,12 +88,23 @@ function createWrappedService(options = {}) {
         const rank = rankYearXp(memberIds, annualXp, userId);
         if (rank === null) throw new Error('El usuario no está incluido entre los miembros humanos');
 
+        const lifetimeLevel = Math.max(0, Number.parseInt(lifetime?.level || 0, 10) || 0);
+        const lifetimeXp = Math.max(0, Number.parseInt(lifetime?.xp || 0, 10) || 0);
         const highlights = [];
+        if (lifetimeLevel > 0) {
+            highlights.push(`Tu nivel actual en el servidor es ${lifetimeLevel} (${lifetimeXp.toLocaleString('es')} XP), sincronizado con EyedBot y Discord.`);
+        }
         if (period.messages > 0) {
             highlights.push(`Escribiste ${period.messages.toLocaleString('es')} mensajes en la comunidad.`);
         }
         if (period.voiceSeconds > 0) {
             highlights.push(`Compartiste ${Math.round(period.voiceSeconds / 3600)} horas en canales de voz.`);
+        }
+        if (period.xpEarned > 0) {
+            highlights.push(`En ${year} sumaste ${period.xpEarned.toLocaleString('es')} XP de actividad.`);
+        }
+        if (rank) {
+            highlights.push(`Quedaste #${rank} del ranking anual por XP entre miembros humanos.`);
         }
 
         return {
@@ -119,8 +130,8 @@ function createWrappedService(options = {}) {
             lifetime: {
                 messages: Math.max(0, Number.parseInt(lifetime?.messageCount || 0, 10) || 0),
                 voiceMinutes: Math.max(0, Number.parseInt(lifetime?.voiceMinutes || 0, 10) || 0),
-                xp: Math.max(0, Number.parseInt(lifetime?.xp || 0, 10) || 0),
-                level: Math.max(0, Number.parseInt(lifetime?.level || 0, 10) || 0),
+                xp: lifetimeXp,
+                level: lifetimeLevel,
                 updatedAt: lifetime?.updatedAt || null
             },
             highlights

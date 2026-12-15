@@ -3,6 +3,7 @@ const communityStatsStore = require('./community-stats-store');
 const { communityEventBus } = require('./community-event-bus');
 const { getCommunityAdminSettings } = require('./community-admin-settings');
 
+// reward = XP del sistema de niveles (Discord / panel EyedBot), no EyedCoins.
 const CHALLENGE_DEFINITIONS = Object.freeze([
     { id: 'weekly_messages_50', title: 'Conversación semanal', description: 'Envía 50 mensajes esta semana.', metric: 'messages', target: 50, reward: 100, order: 10 },
     { id: 'weekly_voice_hour', title: 'Hora en compañía', description: 'Acumula una hora en voz esta semana.', metric: 'voice_seconds', target: 3600, reward: 150, order: 20 },
@@ -176,7 +177,7 @@ async function syncChallengeProgress(queryable, guildId, userId, period, snapsho
     return changed;
 }
 
-async function unlockAchievements(tx, guildId, userId, snapshot, rewardStore) {
+async function unlockAchievements(tx, guildId, userId, snapshot) {
     const unlocked = [];
     for (const definition of ACHIEVEMENT_DEFINITIONS) {
         const progress = metricValue(definition, snapshot.achievements);
@@ -189,14 +190,6 @@ async function unlockAchievements(tx, guildId, userId, snapshot, rewardStore) {
             [String(guildId), String(userId), definition.id, now, definition.reward]
         );
         if (!inserted.affectedRows) continue;
-        if (definition.reward > 0) {
-            await rewardStore.addCoins(guildId, userId, definition.reward, {
-                transaction: tx,
-                idempotencyKey: `achievement:${definition.id}`,
-                sourceType: 'achievement',
-                sourceId: definition.id
-            });
-        }
         if (achievementNotificationsEnabled()) {
             await tx.query(
                 `INSERT IGNORE INTO community_discord_outbox
@@ -204,12 +197,16 @@ async function unlockAchievements(tx, guildId, userId, snapshot, rewardStore) {
                  VALUES (?, ?, 'achievement_unlocked', ?, ?, 'pending', 0, ?)`,
                 [
                     String(guildId), String(userId), definition.id,
-                    JSON.stringify({ achievementId: definition.id, title: definition.title, rewardCoins: definition.reward }),
+                    JSON.stringify({
+                        achievementId: definition.id,
+                        title: definition.title,
+                        rewardXp: definition.reward
+                    }),
                     now
                 ]
             );
         }
-        unlocked.push(definition.id);
+        unlocked.push({ id: definition.id, rewardXp: definition.reward });
     }
     return unlocked;
 }
@@ -217,16 +214,32 @@ async function unlockAchievements(tx, guildId, userId, snapshot, rewardStore) {
 async function evaluateUser(guildId, userId, now = new Date()) {
     const timezone = communityStatsStore.validTimezone(process.env.COMMUNITY_TIMEZONE);
     const period = weeklyPeriod(now, timezone);
-    const rewardStore = require('./gacha-store');
+    const { grantXpByIds } = require('./leveling-xp-grant');
     await ensureDefinitionsSeeded();
     const result = await db.transaction(async (tx) => {
         await ensurePeriods(tx, guildId, period);
         const snapshot = await loadSnapshot(tx, guildId, userId, period);
         const progressChanged = await syncChallengeProgress(tx, guildId, userId, period, snapshot);
-        const unlocked = await unlockAchievements(tx, guildId, userId, snapshot, rewardStore);
+        const unlocked = await unlockAchievements(tx, guildId, userId, snapshot);
         return { snapshot, unlocked, progressChanged };
     });
-    rewardStore.invalidateProfileCache(guildId, userId);
+    // XP de logros fuera de la transacción y sin re-evaluar (evita recursión).
+    for (const item of result.unlocked) {
+        if (item.rewardXp > 0) {
+            await grantXpByIds(guildId, userId, item.rewardXp, {
+                force: true,
+                source: `achievement:${item.id}`
+            }).catch(() => null);
+        }
+        communityEventBus.appendAsync({
+            guildId,
+            type: 'achievement.unlocked',
+            scope: 'self',
+            subjectUserId: userId,
+            aggregateId: item.id,
+            payload: { achievementId: item.id, rewardXp: item.rewardXp }
+        }, 'achievement.unlocked');
+    }
     for (const progress of result.progressChanged) {
         communityEventBus.appendAsync({
             guildId,
@@ -237,17 +250,10 @@ async function evaluateUser(guildId, userId, now = new Date()) {
             payload: progress
         }, 'challenge.progress');
     }
-    for (const achievementId of result.unlocked) {
-        communityEventBus.appendAsync({
-            guildId,
-            type: 'achievement.unlocked',
-            scope: 'self',
-            subjectUserId: userId,
-            aggregateId: achievementId,
-            payload: { achievementId }
-        }, 'achievement.unlocked');
-    }
-    return result;
+    return {
+        ...result,
+        unlocked: result.unlocked.map((item) => item.id)
+    };
 }
 
 async function getChallenges(guildId, userId, now = new Date()) {
@@ -271,7 +277,10 @@ async function getChallenges(guildId, userId, now = new Date()) {
             definition: { title: row.title, description: row.description, metric: row.metric, target: nonNegativeInt(row.target_value) },
             progress: nonNegativeInt(row.progress_value),
             completed: Boolean(row.completed_at),
-            reward: { eyedCoins: nonNegativeInt(row.reward_coins) },
+            reward: {
+                xp: nonNegativeInt(row.reward_coins),
+                eyedCoins: 0
+            },
             claimed: Boolean(row.claimed_at),
             claimedAt: row.claimed_at ? new Date(row.claimed_at).toISOString() : null
         }))
@@ -296,7 +305,10 @@ async function getAchievements(guildId, userId, now = new Date()) {
             progress: metricValue({ metric: row.metric }, evaluated.snapshot.achievements),
             unlocked: Boolean(row.unlocked_at),
             unlockedAt: row.unlocked_at ? new Date(row.unlocked_at).toISOString() : null,
-            reward: { eyedCoins: nonNegativeInt(row.reward_coins) }
+            reward: {
+                xp: nonNegativeInt(row.reward_coins),
+                eyedCoins: 0
+            }
         }))
     };
 }
@@ -304,7 +316,8 @@ async function getAchievements(guildId, userId, now = new Date()) {
 async function claimChallenge(guildId, userId, challengeId, now = new Date()) {
     const timezone = communityStatsStore.validTimezone(process.env.COMMUNITY_TIMEZONE);
     const period = weeklyPeriod(now, timezone);
-    const rewardStore = require('./gacha-store');
+    const levelingStore = require('./leveling-store');
+    const { grantXpByIds } = require('./leveling-xp-grant');
     await ensureDefinitionsSeeded();
     const result = await db.transaction(async (tx) => {
         await ensurePeriods(tx, guildId, period);
@@ -326,34 +339,41 @@ async function claimChallenge(guildId, userId, challengeId, now = new Date()) {
         if (nonNegativeInt(progressRows[0]?.progress_value) < nonNegativeInt(definition.target_value)) {
             return { ok: false, reason: 'incomplete' };
         }
+        const rewardXp = nonNegativeInt(definition.reward_coins);
         const inserted = await tx.query(
             `INSERT IGNORE INTO challenge_claims
                 (period_id, guild_id, user_id, challenge_id, reward_coins, claimed_at)
              VALUES (?, ?, ?, ?, ?, ?)`,
             [
                 definition.period_id, String(guildId), String(userId), String(challengeId),
-                nonNegativeInt(definition.reward_coins), now
+                rewardXp, now
             ]
         );
         if (!inserted.affectedRows) {
             return {
                 ok: true,
                 idempotent: true,
-                reward: { eyedCoins: nonNegativeInt(definition.reward_coins) }
+                reward: { xp: rewardXp, eyedCoins: 0 }
             };
         }
-        const profile = await rewardStore.addCoins(guildId, userId, definition.reward_coins, {
-            transaction: tx,
-            idempotencyKey: `challenge:${definition.period_id}:${challengeId}`,
-            sourceType: 'challenge',
-            sourceId: `${definition.period_id}:${challengeId}`
-        });
-        return { ok: true, reward: { eyedCoins: nonNegativeInt(definition.reward_coins) }, profile };
+        return {
+            ok: true,
+            reward: { xp: rewardXp, eyedCoins: 0 },
+            applyXp: rewardXp
+        };
     });
-    rewardStore.invalidateProfileCache(guildId, userId);
-    if (result.idempotent) {
-        result.profile = await rewardStore.getProfile(guildId, userId);
+    if (result.ok && result.applyXp > 0) {
+        await grantXpByIds(guildId, userId, result.applyXp, {
+            force: true,
+            source: `challenge:${challengeId}`
+        }).catch(() => null);
     }
+    const levelState = await levelingStore.getUserState(guildId, userId).catch(() => null);
+    result.level = {
+        xp: Math.max(0, Number.parseInt(levelState?.xp || 0, 10) || 0),
+        level: Math.max(0, Number.parseInt(levelState?.level || 0, 10) || 0)
+    };
+    delete result.applyXp;
     if (result.ok && !result.idempotent) {
         await communityEventBus.append({
             guildId,
@@ -363,7 +383,9 @@ async function claimChallenge(guildId, userId, challengeId, now = new Date()) {
             aggregateId: challengeId,
             payload: {
                 challengeId: String(challengeId),
-                rewardCoins: result.reward.eyedCoins
+                rewardXp: result.reward.xp,
+                level: result.level.level,
+                xp: result.level.xp
             }
         });
     }
@@ -409,8 +431,9 @@ async function dispatchDiscordOutbox(client, limit = 10) {
             if (!claimed.affectedRows) continue;
             try {
                 const payload = parseJson(row.payload);
+                const rewardXp = nonNegativeInt(payload.rewardXp ?? payload.rewardCoins);
                 const content = `🏆 Logro desbloqueado: **${String(payload.title || 'Nuevo logro').slice(0, 120)}**`
-                    + (nonNegativeInt(payload.rewardCoins) ? ` · +${nonNegativeInt(payload.rewardCoins)} EyedCoins` : '');
+                    + (rewardXp ? ` · +${rewardXp} XP` : '');
                 const guild = client.guilds.cache.get(String(row.guild_id));
                 const channelId = String(process.env.COMMUNITY_ACHIEVEMENT_CHANNEL_ID || '').trim();
                 const channel = channelId

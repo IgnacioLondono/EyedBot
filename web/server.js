@@ -10025,7 +10025,7 @@ app.post('/api/community/challenges/:challengeId/claim', requireCommunityService
             idempotent: result.idempotent === true,
             challengeId,
             reward: result.reward,
-            balance: Number(result.profile?.coins) || 0,
+            level: result.level || null,
             requestId: res.locals.communityRequestId
         });
     } catch (error) {
