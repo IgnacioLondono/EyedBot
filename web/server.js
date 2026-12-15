@@ -9831,7 +9831,9 @@ async function communityMemberSummary(member, stats = {}, rank = null, options =
 
 function communityVoiceMemberPayload(member, channel, voiceState) {
     const state = voiceState || member.voice;
-    const muted = Boolean(state?.selfMute || state?.serverMute);
+    const selfMuted = Boolean(state?.selfMute);
+    const serverMuted = Boolean(state?.serverMute);
+    const muted = selfMuted || serverMuted;
     const deafened = Boolean(state?.selfDeaf || state?.serverDeaf);
     return {
         userId: member.user.id,
@@ -9841,6 +9843,8 @@ function communityVoiceMemberPayload(member, channel, voiceState) {
         channelId: channel.id,
         channelName: channel.name,
         muted,
+        selfMuted,
+        serverMuted,
         deafened,
         streaming: Boolean(state?.streaming),
         video: Boolean(state?.selfVideo),
@@ -9910,6 +9914,49 @@ app.get('/api/community/voice', requireCommunityService, async (req, res) => {
     } catch (error) {
         console.error('Error cargando voz comunitaria:', error);
         return res.status(500).json({ error: 'No se pudo cargar el estado de voz' });
+    }
+});
+
+// Mute de servidor en Discord (Eyed Rooms → efecto real en el canal de voz).
+app.post('/api/community/voice/mute', requireCommunityService, async (req, res) => {
+    try {
+        const access = req.communityIdentity;
+        const muted = Boolean(req.body?.muted);
+        const member = access.guild.members.cache.get(access.userId)
+            || await access.guild.members.fetch(access.userId).catch(() => null);
+        if (!member) {
+            return res.status(404).json({ error: 'No se encontró tu miembro de Discord' });
+        }
+        const channelId = member.voice?.channelId || null;
+        if (!channelId) {
+            return res.status(409).json({
+                error: 'Entra a un canal de voz de Discord para silenciarte desde Rooms',
+                code: 'NOT_IN_VOICE'
+            });
+        }
+        await member.voice.setMute(
+            muted,
+            muted ? 'Eyed Rooms · silenciado' : 'Eyed Rooms · micrófono activado'
+        );
+        const state = access.guild.voiceStates.cache.get(access.userId) || member.voice;
+        return res.json({
+            ok: true,
+            muted,
+            serverMuted: Boolean(state?.serverMute ?? muted),
+            selfMuted: Boolean(state?.selfMute),
+            channelId,
+            requestId: res.locals.communityRequestId || undefined
+        });
+    } catch (error) {
+        console.error('Error muteando voz comunitaria:', error);
+        const msg = String(error?.message || error || '');
+        const missingPerms = /Missing Permissions|50013/i.test(msg);
+        return res.status(missingPerms ? 403 : 502).json({
+            error: missingPerms
+                ? 'EyedBot necesita el permiso «Silenciar miembros» en Discord'
+                : 'No se pudo aplicar el mute en Discord',
+            code: missingPerms ? 'MISSING_PERMISSIONS' : 'MUTE_FAILED'
+        });
     }
 });
 
