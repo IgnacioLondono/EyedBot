@@ -9907,9 +9907,11 @@ app.get('/api/community/voice', requireCommunityService, async (req, res) => {
             inVoice: Boolean(self),
             focusChannelId,
             channels,
+            // peers = todos los canales (admin/debug); el portal solo debe usar focusPeers.
             peers,
             focusPeers,
-            liveCount: peers.length
+            // Contar solo el canal donde estás, no mezclar otras salas de voz.
+            liveCount: focusPeers.length
         });
     } catch (error) {
         console.error('Error cargando voz comunitaria:', error);
