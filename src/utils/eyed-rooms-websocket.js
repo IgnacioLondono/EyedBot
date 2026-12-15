@@ -51,9 +51,20 @@ function consumeTicket(token) {
 function roomBucket(roomId) {
     const key = String(roomId || 'garden-house');
     if (!rooms.has(key)) {
-        rooms.set(key, { clients: new Set(), peers: new Map() });
+        rooms.set(key, { clients: new Set(), peers: new Map(), toggles: { fountain: true } });
     }
     return rooms.get(key);
+}
+
+function sanitizeToggles(input) {
+    if (!input || typeof input !== 'object') return null;
+    const next = {};
+    for (const [key, value] of Object.entries(input)) {
+        if (typeof key !== 'string' || key.length > 64) continue;
+        next[key] = Boolean(value);
+        if (Object.keys(next).length >= 40) break;
+    }
+    return next;
 }
 
 function peerList(bucket, excludeUserId = null) {
@@ -74,6 +85,7 @@ function peerList(bucket, excludeUserId = null) {
             facing: peer.facing,
             sitting: peer.sitting,
             seatKey: peer.seatKey,
+            actionKind: peer.actionKind || null,
             speaking: peer.speaking,
             micOn: peer.micOn,
             zoneId: peer.zoneId,
@@ -133,6 +145,7 @@ function attachRoomsWebSocket(httpServer) {
             type: 'rooms.snapshot',
             roomId: client.roomId,
             peers: peerList(bucket, client.userId),
+            toggles: bucket.toggles || { fountain: true },
             selfId: client.userId
         }));
 
@@ -175,6 +188,14 @@ function attachRoomsWebSocket(httpServer) {
             const x = Number(message.x);
             const y = Number(message.y);
             if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+            const toggles = sanitizeToggles(message.toggles);
+            if (toggles) {
+                const before = JSON.stringify(bucket.toggles || {});
+                bucket.toggles = { ...(bucket.toggles || { fountain: true }), ...toggles };
+                if (JSON.stringify(bucket.toggles) !== before) {
+                    broadcast(bucket, { type: 'rooms.toggles', toggles: bucket.toggles });
+                }
+            }
             const peer = {
                 userId: client.userId,
                 displayName: String(message.displayName || 'Miembro').slice(0, 80),
@@ -184,6 +205,7 @@ function attachRoomsWebSocket(httpServer) {
                 facing: message.facing === -1 ? -1 : 1,
                 sitting: Boolean(message.sitting),
                 seatKey: message.seatKey ? String(message.seatKey).slice(0, 64) : null,
+                actionKind: message.actionKind ? String(message.actionKind).slice(0, 32) : null,
                 speaking: Boolean(message.speaking),
                 micOn: message.micOn !== false,
                 zoneId: message.zoneId ? String(message.zoneId).slice(0, 32) : null,
@@ -195,7 +217,8 @@ function attachRoomsWebSocket(httpServer) {
                 peer: {
                     ...peer,
                     updatedAt: new Date(now).toISOString()
-                }
+                },
+                toggles: bucket.toggles || { fountain: true }
             }, client);
         });
     });
