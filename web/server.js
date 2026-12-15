@@ -9861,48 +9861,87 @@ app.get('/api/community/voice', requireCommunityService, async (req, res) => {
         const guild = access.guild;
         const selfId = String(access.userId);
 
-        // voiceStates.cache es la fuente de mute/deaf/canal (más fiable que channel.members solo).
-        const voiceStates = [...guild.voiceStates.cache.values()].filter((state) => (
-            state.channelId && state.member && !state.member.user?.bot
-        ));
+        // Incluye estados aunque member aún no esté en cache (antes se descartaban → conteo 6/8).
+        const voiceStates = [...guild.voiceStates.cache.values()].filter((state) => Boolean(state.channelId));
+        const missingMemberIds = [...new Set(
+            voiceStates
+                .filter((state) => !(state.member || guild.members.cache.get(state.id)))
+                .map((state) => state.id)
+        )];
+        if (missingMemberIds.length) {
+            await guild.members.fetch({ user: missingMemberIds }).catch(() => null);
+        }
+
+        const missingChannelIds = [...new Set(
+            voiceStates
+                .filter((state) => !(state.channel || guild.channels.cache.get(state.channelId)))
+                .map((state) => state.channelId)
+                .filter(Boolean)
+        )];
+        await Promise.all(missingChannelIds.map((channelId) => (
+            guild.channels.fetch(channelId).catch(() => null)
+        )));
 
         const byChannel = new Map();
-        for (const state of voiceStates) {
-            const channel = state.channel
-                || guild.channels.cache.get(state.channelId)
-                || await guild.channels.fetch(state.channelId).catch(() => null);
-            if (!channel || (channel.type !== ChannelType.GuildVoice && channel.type !== ChannelType.GuildStageVoice)) {
-                continue;
-            }
-            const member = state.member
-                || guild.members.cache.get(state.id)
-                || await guild.members.fetch(state.id).catch(() => null);
-            if (!member || member.user?.bot) continue;
-            const payload = communityVoiceMemberPayload(member, channel, state);
+        const pushMember = (channel, member, voiceState) => {
+            if (!channel || !member || member.user?.bot) return;
+            if (channel.type !== ChannelType.GuildVoice && channel.type !== ChannelType.GuildStageVoice) return;
             if (!byChannel.has(channel.id)) {
-                byChannel.set(channel.id, { id: channel.id, name: channel.name, members: [] });
+                byChannel.set(channel.id, { id: channel.id, name: channel.name, members: new Map() });
             }
-            byChannel.get(channel.id).members.push(payload);
+            const bucket = byChannel.get(channel.id);
+            // Deduplica por userId (voiceStates + channel.members pueden solaparse).
+            bucket.members.set(member.user.id, communityVoiceMemberPayload(member, channel, voiceState));
+        };
+
+        for (const state of voiceStates) {
+            const channel = state.channel || guild.channels.cache.get(state.channelId) || null;
+            const member = state.member || guild.members.cache.get(state.id) || null;
+            if (!channel || !member || member.user?.bot) continue;
+            pushMember(channel, member, state);
+        }
+
+        // Union con channel.members: a veces voiceStates.cache llega incompleto un momento.
+        for (const channel of guild.channels.cache.values()) {
+            if (channel.type !== ChannelType.GuildVoice && channel.type !== ChannelType.GuildStageVoice) continue;
+            if (!channel.members?.cache?.size) continue;
+            for (const member of channel.members.cache.values()) {
+                if (!member || member.user?.bot) continue;
+                const state = guild.voiceStates.cache.get(member.id) || member.voice || null;
+                pushMember(channel, member, state);
+            }
+        }
+
+        const selfState = guild.voiceStates.cache.get(selfId) || null;
+        // Si el cache de peers falló pero el voiceState propio está bien, arma self mínimo.
+        if (selfState?.channelId && !byChannel.get(selfState.channelId)?.members?.has(selfId)) {
+            const channel = selfState.channel
+                || guild.channels.cache.get(selfState.channelId)
+                || null;
+            const member = selfState.member
+                || guild.members.cache.get(selfId)
+                || await guild.members.fetch(selfId).catch(() => null);
+            if (channel && member) pushMember(channel, member, selfState);
         }
 
         const channels = [...byChannel.values()]
-            .map((entry) => ({
-                id: entry.id,
-                name: entry.name,
-                userCount: entry.members.length,
-                members: entry.members.sort((a, b) => a.displayName.localeCompare(b.displayName, 'es'))
-            }))
+            .map((entry) => {
+                const members = [...entry.members.values()]
+                    .sort((a, b) => a.displayName.localeCompare(b.displayName, 'es'));
+                return {
+                    id: entry.id,
+                    name: entry.name,
+                    userCount: members.length,
+                    members
+                };
+            })
             .sort((left, right) => right.userCount - left.userCount || left.name.localeCompare(right.name, 'es'));
 
         const peers = channels.flatMap((channel) => channel.members);
-        const selfState = guild.voiceStates.cache.get(selfId) || null;
-        const self = selfState?.channelId
-            ? peers.find((peer) => peer.userId === selfId) || null
-            : null;
-
-        const focusChannelId = self?.channelId || null;
+        const self = peers.find((peer) => peer.userId === selfId) || null;
+        const focusChannelId = self?.channelId || selfState?.channelId || null;
         const focusPeers = focusChannelId
-            ? peers.filter((peer) => peer.channelId === focusChannelId)
+            ? (channels.find((channel) => channel.id === focusChannelId)?.members || [])
             : [];
 
         return res.json({
