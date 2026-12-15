@@ -11,6 +11,7 @@ const FEATURE_KEYS = Object.freeze([
     'circle',
     'plans',
     'party',
+    'rooms',
     'challenges',
     'shop'
 ]);
