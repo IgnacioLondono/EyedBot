@@ -9754,9 +9754,13 @@ async function resolveCommunityUserProfile(client, userId, options = {}) {
     const id = String(userId || '');
     if (!id) return null;
     const forceRefresh = options.forceRefresh === true;
+    const bannerSize = Number(options.bannerSize) > 0 ? Number(options.bannerSize) : 1024;
     if (!forceRefresh) {
         const cached = communityUserProfileCache.get(id);
-        if (cached && cached.expiresAt > Date.now()) return cached.value;
+        // Solo reutilizar si ya se resolvió banner (cache parcial de guild no trae Nitro).
+        if (cached && cached.expiresAt > Date.now() && cached.value?.bannerResolved) {
+            return cached.value;
+        }
     } else {
         communityUserProfileCache.delete(id);
     }
@@ -9764,16 +9768,14 @@ async function resolveCommunityUserProfile(client, userId, options = {}) {
 
     const load = Promise.resolve()
         .then(async () => {
-            let user = null;
-            if (forceRefresh) {
-                user = await client.users.fetch(id, { force: true }).catch(() => null);
-            }
-            if (!user) {
-                user = client.users.cache.get(id)
-                    || await client.users.fetch(id).catch(() => null);
+            let user = client.users.cache.get(id) || null;
+            // banner === undefined → User parcial del gateway; hay que fetch completo.
+            const needsFull = forceRefresh || !user || user.banner === undefined;
+            if (needsFull) {
+                user = await client.users.fetch(id, { force: true }).catch(() => user);
             }
             const accentNumber = Number(user?.accentColor);
-            const bannerUrl = user?.bannerURL?.({ size: 1024, dynamic: true }) || null;
+            const bannerUrl = user?.bannerURL?.({ size: bannerSize, dynamic: true }) || null;
             const value = {
                 avatarUrl: user?.displayAvatarURL?.({ size: 256, dynamic: true }) || null,
                 // Bust CDN solo al refrescar forzado; el hash de Discord ya cambia al editar banner.
@@ -9784,7 +9786,8 @@ async function resolveCommunityUserProfile(client, userId, options = {}) {
                     : null,
                 accentColor: Number.isInteger(accentNumber) && accentNumber >= 0
                     ? `#${accentNumber.toString(16).padStart(6, '0')}`
-                    : null
+                    : null,
+                bannerResolved: true
             };
             communityUserProfileCache.set(id, {
                 value,
@@ -9962,6 +9965,12 @@ app.post('/api/community/voice/mute', requireCommunityService, async (req, res) 
     }
 });
 
+const communityLobbyMembersCache = new Map();
+const COMMUNITY_LOBBY_MEMBERS_TTL_MS = Math.max(
+    15_000,
+    Number.parseInt(process.env.COMMUNITY_LOBBY_MEMBERS_TTL_MS || `${45_000}`, 10) || 45_000
+);
+
 app.get('/api/community/members', requireCommunityService, async (req, res) => {
     try {
         if (req.query.userId && !signedTargetMatches(req.communityIdentity.userId, req.query.userId)) {
@@ -9992,14 +10001,27 @@ app.get('/api/community/members', requireCommunityService, async (req, res) => {
             return res.json({ members });
         }
 
+        const cacheKey = String(access.guild.id);
+        const cachedLobby = communityLobbyMembersCache.get(cacheKey);
+        if (cachedLobby && cachedLobby.expiresAt > Date.now()) {
+            return res.json({ members: cachedLobby.value, cached: true });
+        }
+
         const ranking = await communityRanking(access.guild.id);
         const members = await mapWithConcurrency(ranking.slice(0, 60), 8, async (row, index) => {
             const member = access.guild.members.cache.get(row.userId)
                 || await access.guild.members.fetch(row.userId).catch(() => null);
-            // Sin forceRefresh: el lobby no debe martillar Discord en cada carga.
-            return member ? await communityMemberSummary(member, row, index + 1) : null;
+            // Banner size 512 para lobby; resolveCommunityUserProfile fuerza fetch si falta Nitro.
+            return member
+                ? await communityMemberSummary(member, row, index + 1, { bannerSize: 512 })
+                : null;
         });
-        return res.json({ members: members.filter(Boolean) });
+        const payload = members.filter(Boolean);
+        communityLobbyMembersCache.set(cacheKey, {
+            value: payload,
+            expiresAt: Date.now() + COMMUNITY_LOBBY_MEMBERS_TTL_MS
+        });
+        return res.json({ members: payload });
     } catch (error) {
         console.error('Error cargando lobby comunitario:', error);
         return res.status(500).json({ error: 'No se pudo cargar el lobby' });

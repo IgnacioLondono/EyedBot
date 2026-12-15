@@ -13,7 +13,10 @@ const FILE_WRITE_WARN_MS = Math.max(60_000, Number.parseInt(process.env.LEVELING
 const cache = new Map();
 const mergedGuildCache = new Map();
 const mergedGuildLoads = new Map();
-const MERGED_GUILD_TTL_MS = 5000;
+const MERGED_GUILD_TTL_MS = Math.max(
+    15_000,
+    Number.parseInt(process.env.LEVELING_MERGED_GUILD_TTL_MS || '60000', 10) || 60_000
+);
 let fileWriteBlockedUntil = 0;
 let lastFileWriteWarnAt = 0;
 
