@@ -9827,6 +9827,77 @@ async function communityMemberSummary(member, stats = {}, rank = null, options =
     };
 }
 
+function communityVoiceMemberPayload(member, channel) {
+    const state = member.voice;
+    const muted = Boolean(state?.selfMute || state?.serverMute);
+    const deafened = Boolean(state?.selfDeaf || state?.serverDeaf);
+    return {
+        userId: member.user.id,
+        displayName: member.displayName || member.user.globalName || member.user.username,
+        username: member.user.username,
+        avatarUrl: member.displayAvatarURL?.({ size: 256 }) || null,
+        channelId: channel.id,
+        channelName: channel.name,
+        muted,
+        deafened,
+        streaming: Boolean(state?.streaming),
+        video: Boolean(state?.selfVideo),
+        micOn: !muted && !deafened
+    };
+}
+
+app.get('/api/community/voice', requireCommunityService, async (req, res) => {
+    try {
+        const access = req.communityIdentity;
+        const guild = access.guild;
+        const selfId = String(access.userId);
+        const voiceChannels = guild.channels.cache.filter((channel) => (
+            channel && (channel.type === ChannelType.GuildVoice || channel.type === ChannelType.GuildStageVoice)
+        ));
+
+        const channels = [];
+        const peers = [];
+        for (const channel of voiceChannels.values()) {
+            const humans = [...(channel.members?.values?.() || [])].filter((member) => !member.user?.bot);
+            if (!humans.length) continue;
+            const members = humans.map((member) => communityVoiceMemberPayload(member, channel));
+            channels.push({
+                id: channel.id,
+                name: channel.name,
+                userCount: members.length,
+                members
+            });
+            peers.push(...members);
+        }
+        channels.sort((left, right) => right.userCount - left.userCount || left.name.localeCompare(right.name, 'es'));
+
+        const selfMember = guild.members.cache.get(selfId)
+            || await guild.members.fetch(selfId).catch(() => null);
+        const selfChannel = selfMember?.voice?.channel || null;
+        const self = selfChannel && !selfMember.user?.bot
+            ? communityVoiceMemberPayload(selfMember, selfChannel)
+            : null;
+
+        const focusChannelId = self?.channelId || channels[0]?.id || null;
+        const focusPeers = focusChannelId
+            ? peers.filter((peer) => peer.channelId === focusChannelId)
+            : [];
+
+        return res.json({
+            self,
+            inVoice: Boolean(self),
+            focusChannelId,
+            channels,
+            peers,
+            focusPeers,
+            liveCount: peers.length
+        });
+    } catch (error) {
+        console.error('Error cargando voz comunitaria:', error);
+        return res.status(500).json({ error: 'No se pudo cargar el estado de voz' });
+    }
+});
+
 app.get('/api/community/members', requireCommunityService, async (req, res) => {
     try {
         if (req.query.userId && !signedTargetMatches(req.communityIdentity.userId, req.query.userId)) {
