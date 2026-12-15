@@ -64,6 +64,7 @@ const { createPlansService, PlansError } = require('../src/utils/community-plans
 const { createPartyService, PartyError } = require('../src/utils/eyed-party-service');
 const { createCommunityShopService, CommunityShopError } = require('../src/utils/community-shop-service');
 const { attachPartyWebSocket } = require('../src/utils/eyed-party-websocket');
+const { attachRoomsWebSocket, createRoomsTicket } = require('../src/utils/eyed-rooms-websocket');
 const {
     communityEventBus,
     HEARTBEAT_MS,
@@ -77,6 +78,7 @@ const communityPlans = createPlansService();
 const eyedParty = createPartyService();
 const communityShop = createCommunityShopService();
 let partyWebSocket = null;
+let roomsWebSocket = null;
 const {
     safeSecretEqual,
     bearerToken,
@@ -10354,6 +10356,20 @@ app.post('/api/community/parties/:id/ticket', requireCommunityService, async (re
     }
 });
 
+app.post('/api/community/rooms/ticket', requireCommunityService, async (req, res) => {
+    try {
+        const roomId = String(req.body?.roomId || 'garden-house').slice(0, 64);
+        const ticket = createRoomsTicket(
+            req.communityIdentity.guild.id,
+            req.communityIdentity.userId,
+            roomId
+        );
+        return res.status(201).json({ ...ticket, requestId: res.locals.communityRequestId });
+    } catch (error) {
+        return communityServiceFailure(res, error, 'ROOMS_TICKET_FAILED', 'No se pudo emitir el ticket de Rooms');
+    }
+});
+
 app.get('/api/community/wrapped/:userId/:year', requireCommunityService, async (req, res) => {
     try {
         const userId = requireSignedTarget(req, res, req.params.userId);
@@ -10445,6 +10461,7 @@ async function startWebServer() {
         }
     });
     partyWebSocket = attachPartyWebSocket(server, eyedParty);
+    roomsWebSocket = attachRoomsWebSocket(server);
 
     try {
         await attachNextPanelWithTimeout(app);
