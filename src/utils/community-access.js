@@ -2,6 +2,10 @@ const crypto = require('crypto');
 const db = require('./database');
 
 const MAX_TIMESTAMP_SKEW_MS = 5 * 60 * 1000;
+const NONCE_TTL_MS = 5 * 60 * 1000;
+const MEMORY_NONCE_MAX = 20_000;
+const memoryNonces = new Map();
+let memorySweepAt = 0;
 
 function safeSecretEqual(left, right) {
     const a = Buffer.from(String(left || ''), 'utf8');
@@ -84,23 +88,47 @@ function verifyCommunitySignature(request, secret, now = Date.now()) {
     return { ok: true, userId, timestamp };
 }
 
+function sweepMemoryNonces(now = Date.now()) {
+    if (now - memorySweepAt < 30_000 && memoryNonces.size < MEMORY_NONCE_MAX) return;
+    memorySweepAt = now;
+    for (const [key, expiresAt] of memoryNonces) {
+        if (expiresAt <= now) memoryNonces.delete(key);
+    }
+    while (memoryNonces.size > MEMORY_NONCE_MAX) {
+        const oldest = memoryNonces.keys().next().value;
+        if (!oldest) break;
+        memoryNonces.delete(oldest);
+    }
+}
+
+/**
+ * Anti-replay rápido en memoria. El INSERT a MySQL era el cuello de botella
+ * (segundos por request en el NAS); se persiste en background sin bloquear.
+ */
 async function consumeCommunityNonce(userId, nonce, timestamp) {
-    try {
-        await db.query(
+    const key = `${String(userId)}:${String(nonce)}`;
+    const now = Date.now();
+    sweepMemoryNonces(now);
+    if (memoryNonces.has(key)) return false;
+    memoryNonces.set(key, now + NONCE_TTL_MS);
+
+    // Persistencia best-effort; no bloquea la respuesta comunitaria.
+    setImmediate(() => {
+        db.query(
             `INSERT INTO community_request_nonces
                 (nonce, user_id, request_timestamp, expires_at)
              VALUES (?, ?, ?, DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 5 MINUTE))`,
             [String(nonce), String(userId), Math.floor(timestampMillis(timestamp))]
-        );
-        if (Math.random() < 0.01) {
+        ).catch((error) => {
+            if (String(error?.code || '') === 'ER_DUP_ENTRY') return;
+            // Si MySQL falla, la barrera en memoria sigue activa en este proceso.
+        });
+        if (Math.random() < 0.02) {
             db.query('DELETE FROM community_request_nonces WHERE expires_at < UTC_TIMESTAMP(3)')
                 .catch(() => null);
         }
-        return true;
-    } catch (error) {
-        if (String(error?.code || '') === 'ER_DUP_ENTRY') return false;
-        throw error;
-    }
+    });
+    return true;
 }
 
 function encodeRankingCursor(metricValue, userId) {

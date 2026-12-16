@@ -11,6 +11,7 @@ const FEATURE_KEYS = Object.freeze([
     'circle',
     'plans',
     'party',
+    'rooms',
     'challenges',
     'shop'
 ]);
@@ -22,6 +23,11 @@ function envEnabled(value, fallback = true) {
     return String(value).trim().toLowerCase() !== 'false';
 }
 
+function normalizeSeasonMode(value) {
+    if (value === 'open' || value === 'closed' || value === 'auto') return value;
+    return 'auto';
+}
+
 function defaultSettings() {
     return {
         maintenance: false,
@@ -29,6 +35,8 @@ function defaultSettings() {
             process.env.COMMUNITY_ACHIEVEMENT_NOTIFICATIONS_ENABLED,
             true
         ),
+        // auto = se habilita cada 15 de diciembre; open/closed = forzar desde el admin web.
+        wrappedSeasonMode: 'auto',
         features: Object.fromEntries(FEATURE_KEYS.map((key) => [key, true])),
         updatedAt: null,
         updatedBy: null
@@ -46,6 +54,9 @@ function normalizeSettings(raw = {}) {
         achievementNotifications: raw.achievementNotifications === undefined
             ? defaults.achievementNotifications
             : raw.achievementNotifications === true,
+        wrappedSeasonMode: normalizeSeasonMode(
+            raw.wrappedSeasonMode === undefined ? defaults.wrappedSeasonMode : raw.wrappedSeasonMode
+        ),
         features,
         updatedAt: raw.updatedAt || null,
         updatedBy: raw.updatedBy ? String(raw.updatedBy) : null
@@ -81,6 +92,9 @@ async function updateCommunityAdminSettings(guildId, patch, userId) {
         ...(typeof patch.maintenance === 'boolean' ? { maintenance: patch.maintenance } : {}),
         ...(typeof patch.achievementNotifications === 'boolean'
             ? { achievementNotifications: patch.achievementNotifications }
+            : {}),
+        ...(patch.wrappedSeasonMode !== undefined
+            ? { wrappedSeasonMode: normalizeSeasonMode(patch.wrappedSeasonMode) }
             : {}),
         features: {
             ...current.features,
