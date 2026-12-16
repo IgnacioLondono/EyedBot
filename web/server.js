@@ -10084,21 +10084,40 @@ app.get('/api/community/members', requireCommunityService, async (req, res) => {
             return res.json({ members: cachedLobby.value, cached: true });
         }
 
-        const ranking = await communityRanking(access.guild.id);
-        const members = await mapWithConcurrency(ranking.slice(0, 60), 8, async (row, index) => {
-            const member = access.guild.members.cache.get(row.userId)
-                || await access.guild.members.fetch(row.userId).catch(() => null);
-            // Banner size 512 para lobby; resolveCommunityUserProfile fuerza fetch si falta Nitro.
-            return member
-                ? await communityMemberSummary(member, row, index + 1, { bannerSize: 512 })
-                : null;
-        });
-        const payload = members.filter(Boolean);
-        communityLobbyMembersCache.set(cacheKey, {
-            value: payload,
-            expiresAt: Date.now() + COMMUNITY_LOBBY_MEMBERS_TTL_MS
-        });
-        return res.json({ members: payload });
+        try {
+            const ranking = await communityRanking(access.guild.id);
+            // Preferir cache Discord: evita 60 fetches/banners que tiran el lobby bajo presión.
+            const members = await mapWithConcurrency(ranking.slice(0, 60), 10, async (row, index) => {
+                const member = access.guild.members.cache.get(row.userId) || null;
+                if (!member) return null;
+                return communityMemberSummary(member, row, index + 1, { bannerSize: 512 });
+            });
+            let payload = members.filter(Boolean);
+            // Si el cache de Discord está frío, completar solo huecos críticos (top 20).
+            if (payload.length < 12) {
+                const missing = ranking.slice(0, 20).filter((row) => !access.guild.members.cache.has(row.userId));
+                if (missing.length) {
+                    await access.guild.members.fetch({ user: missing.map((row) => row.userId) }).catch(() => null);
+                    const filled = await mapWithConcurrency(ranking.slice(0, 60), 10, async (row, index) => {
+                        const member = access.guild.members.cache.get(row.userId) || null;
+                        if (!member) return null;
+                        return communityMemberSummary(member, row, index + 1, { bannerSize: 512 });
+                    });
+                    payload = filled.filter(Boolean);
+                }
+            }
+            communityLobbyMembersCache.set(cacheKey, {
+                value: payload,
+                expiresAt: Date.now() + COMMUNITY_LOBBY_MEMBERS_TTL_MS
+            });
+            return res.json({ members: payload });
+        } catch (error) {
+            // Servir cache vencido si existe: mejor que “lobby no disponible”.
+            if (cachedLobby?.value?.length) {
+                return res.json({ members: cachedLobby.value, cached: true, stale: true });
+            }
+            throw error;
+        }
     } catch (error) {
         console.error('Error cargando lobby comunitario:', error);
         return res.status(500).json({ error: 'No se pudo cargar el lobby' });
