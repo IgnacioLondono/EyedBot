@@ -267,6 +267,60 @@ async function getYearXpValues(guildId, year) {
     return new Map(rows.map((row) => [String(row.user_id), nonNegativeInt(row.xp_earned)]));
 }
 
+async function getYearCommunityTotals(guildId, year) {
+    const safeYear = Math.max(2020, Math.min(9999, Number.parseInt(year, 10) || 2020));
+    const start = `${safeYear}-01-01`;
+    const end = `${safeYear}-12-31`;
+    const [totals] = await db.query(
+        `SELECT COUNT(DISTINCT user_id) AS active_members,
+                COALESCE(SUM(messages), 0) AS messages,
+                COALESCE(SUM(voice_seconds + (voice_minutes * 60)), 0) AS voice_seconds,
+                COALESCE(SUM(xp_earned), 0) AS xp_earned
+         FROM community_user_daily_stats
+         WHERE guild_id = ? AND stat_date BETWEEN ? AND ?`,
+        [String(guildId), start, end]
+    );
+    const monthlyRows = await db.query(
+        `SELECT MONTH(stat_date) AS month_num,
+                COALESCE(SUM(messages), 0) AS messages,
+                COALESCE(SUM(voice_seconds + (voice_minutes * 60)), 0) AS voice_seconds,
+                COUNT(DISTINCT user_id) AS active_members
+         FROM community_user_daily_stats
+         WHERE guild_id = ? AND stat_date BETWEEN ? AND ?
+         GROUP BY MONTH(stat_date)
+         ORDER BY month_num ASC`,
+        [String(guildId), start, end]
+    );
+    const monthly = Array.from({ length: 12 }, (_, index) => ({
+        month: index + 1,
+        messages: 0,
+        voiceSeconds: 0,
+        activeMembers: 0
+    }));
+    for (const row of monthlyRows) {
+        const month = Number(row.month_num) || 0;
+        if (month < 1 || month > 12) continue;
+        monthly[month - 1] = {
+            month,
+            messages: nonNegativeInt(row.messages),
+            voiceSeconds: nonNegativeInt(row.voice_seconds),
+            activeMembers: nonNegativeInt(row.active_members)
+        };
+    }
+    const peakMonth = monthly.reduce((best, entry) => (
+        entry.messages > (best?.messages || 0) ? entry : best
+    ), monthly[0]);
+    return {
+        year: safeYear,
+        activeMembers: nonNegativeInt(totals?.active_members),
+        messages: nonNegativeInt(totals?.messages),
+        voiceSeconds: nonNegativeInt(totals?.voice_seconds),
+        xpEarned: nonNegativeInt(totals?.xp_earned),
+        monthly,
+        peakMonth: peakMonth?.month || null
+    };
+}
+
 async function getPeriodRanking(guildId, metric = 'xp', period = 'all', now = new Date()) {
     const metadata = await getTrackingMetadata(guildId);
     const range = periodRange(period, now, metadata.timezone);
@@ -480,6 +534,7 @@ module.exports = {
     getUserActivity,
     getUserYearStats,
     getYearXpValues,
+    getYearCommunityTotals,
     getUserPeriodStats,
     getPeriodRanking,
     beginVoiceSession,

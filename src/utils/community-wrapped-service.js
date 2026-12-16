@@ -1,9 +1,11 @@
 const defaultStore = require('./community-stats-store');
 const defaultLevelingStore = require('./leveling-store');
 
-const WRAPPED_SCHEMA_VERSION = 5;
+const WRAPPED_SCHEMA_VERSION = 6;
 const DEFAULT_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_BATCH_SIZE = 25;
+const WRAPPED_OPENS_MONTH = 12;
+const WRAPPED_OPENS_DAY = 15;
 
 function compareUserIds(left, right) {
     const a = String(left);
@@ -64,7 +66,97 @@ function isCurrentSnapshot(payload) {
         && payload.finalized === true
         && payload.schemaVersion === WRAPPED_SCHEMA_VERSION
         && Number.isInteger(payload.stats?.rank)
+        && payload.story
     );
+}
+
+function resolveWrappedSeason(settings, timezone, now = new Date(), dateKey = defaultStore.dateKey) {
+    const mode = settings?.wrappedSeasonMode === 'open' || settings?.wrappedSeasonMode === 'closed'
+        ? settings.wrappedSeasonMode
+        : 'auto';
+    const key = dateKey(now, timezone || defaultStore.DEFAULT_TIMEZONE);
+    const year = Number(key.slice(0, 4));
+    const month = Number(key.slice(5, 7));
+    const day = Number(key.slice(8, 10));
+    const autoOpen = month > WRAPPED_OPENS_MONTH
+        || (month === WRAPPED_OPENS_MONTH && day >= WRAPPED_OPENS_DAY);
+    const open = mode === 'open' ? true : mode === 'closed' ? false : autoOpen;
+    return {
+        mode,
+        open,
+        year,
+        opensOn: `${year}-${String(WRAPPED_OPENS_MONTH).padStart(2, '0')}-${String(WRAPPED_OPENS_DAY).padStart(2, '0')}`,
+        autoOpen
+    };
+}
+
+function collectLiveGames(guild) {
+    const counts = new Map();
+    const presences = guild?.presences?.cache;
+    if (!presences) return [];
+    for (const presence of presences.values()) {
+        for (const activity of presence.activities || []) {
+            // 0 = Playing in discord.js
+            if (Number(activity?.type) !== 0) continue;
+            const name = String(activity.name || '').trim();
+            if (!name || name.length > 64) continue;
+            counts.set(name, (counts.get(name) || 0) + 1);
+        }
+    }
+    return [...counts.entries()]
+        .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0], 'es'))
+        .slice(0, 6)
+        .map(([name, players]) => ({ name, players }));
+}
+
+async function buildFeaturedMembers(guild, annualXp, limit = 5) {
+    const ranked = [...annualXp.entries()]
+        .map(([userId, xpEarned]) => ({
+            userId: String(userId),
+            xpEarned: Math.max(0, Number(xpEarned) || 0)
+        }))
+        .filter((entry) => entry.xpEarned > 0)
+        .sort((left, right) => (
+            right.xpEarned - left.xpEarned || compareUserIds(left.userId, right.userId)
+        ))
+        .slice(0, limit);
+
+    const out = [];
+    for (let index = 0; index < ranked.length; index += 1) {
+        const entry = ranked[index];
+        let member = guild?.members?.cache?.get(entry.userId) || null;
+        if (!member && guild?.members?.fetch) {
+            member = await guild.members.fetch(entry.userId).catch(() => null);
+        }
+        if (!member || member.user?.bot) continue;
+        out.push({
+            userId: entry.userId,
+            displayName: member.displayName || member.user.globalName || member.user.username,
+            username: member.user.username,
+            avatarUrl: member.displayAvatarURL?.({ size: 256 }) || null,
+            xpEarned: entry.xpEarned,
+            rank: index + 1
+        });
+    }
+    return out;
+}
+
+async function buildUserAchievements(guildId, userId) {
+    try {
+        const { getAchievements } = require('./community-challenges-achievements');
+        const result = await getAchievements(guildId, userId);
+        return (result.items || [])
+            .filter((item) => item.unlocked)
+            .slice(0, 8)
+            .map((item) => ({
+                id: item.id,
+                title: item.definition?.title || item.id,
+                description: item.definition?.description || '',
+                unlockedAt: item.unlockedAt || null
+            }));
+    } catch {
+        return [];
+    }
 }
 
 function createWrappedService(options = {}) {
@@ -79,17 +171,28 @@ function createWrappedService(options = {}) {
         joinedAt: member.joinedAt?.toISOString?.() || null
     }));
 
-    async function generate({ guildId, userId, year, member, memberIds, finalized, xpValues }) {
-        const [period, annualXp, lifetime] = await Promise.all([
+    async function generate({ guildId, userId, year, member, memberIds, finalized, xpValues, guild }) {
+        const [period, annualXp, lifetime, community] = await Promise.all([
             store.getUserYearStats(guildId, userId, year),
             xpValues ? Promise.resolve(xpValues) : store.getYearXpValues(guildId, year),
-            levelingStore.getUserState(guildId, userId)
+            levelingStore.getUserState(guildId, userId),
+            store.getYearCommunityTotals(guildId, year)
         ]);
         const rank = rankYearXp(memberIds, annualXp, userId);
         if (rank === null) throw new Error('El usuario no está incluido entre los miembros humanos');
 
         const lifetimeLevel = Math.max(0, Number.parseInt(lifetime?.level || 0, 10) || 0);
         const lifetimeXp = Math.max(0, Number.parseInt(lifetime?.xp || 0, 10) || 0);
+        const voiceHours = Math.round((period.voiceSeconds / 3600) * 10) / 10;
+        const communityVoiceHours = Math.round((community.voiceSeconds / 3600) * 10) / 10;
+
+        const [featuredMembers, achievements] = await Promise.all([
+            buildFeaturedMembers(guild, annualXp, 5),
+            buildUserAchievements(guildId, userId)
+        ]);
+        const games = collectLiveGames(guild);
+        const favoriteGame = games[0]?.name || null;
+
         const highlights = [];
         if (lifetimeLevel > 0) {
             highlights.push(`Tu nivel actual en el servidor es ${lifetimeLevel} (${lifetimeXp.toLocaleString('es')} XP), sincronizado con EyedBot y Discord.`);
@@ -106,6 +209,46 @@ function createWrappedService(options = {}) {
         if (rank) {
             highlights.push(`Quedaste #${rank} del ranking anual por XP entre miembros humanos.`);
         }
+        if (favoriteGame) {
+            highlights.push(`En la comunidad se ve mucho ${favoriteGame}.`);
+        }
+
+        const story = {
+            messages: {
+                value: period.messages,
+                perActiveDay: period.activeDays > 0 ? Math.round(period.messages / period.activeDays) : 0,
+                favoriteDay: period.favoriteDay,
+                copy: period.messages > 0
+                    ? `${period.messages.toLocaleString('es')} mensajes que mantuvieron viva la casa.`
+                    : 'Aún no hay mensajes registrados este año.'
+            },
+            voice: {
+                hours: voiceHours,
+                seconds: period.voiceSeconds,
+                copy: period.voiceSeconds > 0
+                    ? `${voiceHours} horas en llamada. La voz también cuenta.`
+                    : 'Todavía no hay tiempo de voz registrado este año.'
+            },
+            featuredMembers,
+            games,
+            favoriteGame,
+            growth: {
+                memberCount: Number(guild?.memberCount) || 0,
+                activeMembers: community.activeMembers,
+                totalMessages: community.messages,
+                totalVoiceHours: communityVoiceHours,
+                peakMonth: community.peakMonth,
+                monthly: community.monthly,
+                copy: community.activeMembers > 0
+                    ? `${community.activeMembers.toLocaleString('es')} personas activas y ${community.messages.toLocaleString('es')} mensajes en el servidor.`
+                    : 'El crecimiento de este año todavía se está midiendo.'
+            },
+            achievements,
+            achievementsCopy: achievements.length
+                ? `Desbloqueaste ${achievements.length} logro${achievements.length === 1 ? '' : 's'} en EyedComun.`
+                : 'Sigue participando para desbloquear logros de la comunidad.',
+            closing: 'Gracias por ser parte de EyedComun. Nos vemos en el próximo capítulo.'
+        };
 
         return {
             year: Number(year),
@@ -134,18 +277,19 @@ function createWrappedService(options = {}) {
                 level: lifetimeLevel,
                 updatedAt: lifetime?.updatedAt || null
             },
-            highlights
+            highlights,
+            story
         };
     }
 
-    async function getOrGenerate({ guildId, userId, year, member, memberIds, currentYear }) {
+    async function getOrGenerate({ guildId, userId, year, member, memberIds, currentYear, guild }) {
         const finalized = Number(year) < Number(currentYear);
         if (finalized) {
             const existing = await store.getWrappedSnapshot(guildId, userId, year);
             if (isCurrentSnapshot(existing)) return existing;
         }
         const payload = await generate({
-            guildId, userId, year, member, memberIds, finalized
+            guildId, userId, year, member, memberIds, finalized, guild
         });
         if (finalized) {
             await store.saveWrappedSnapshot(guildId, userId, year, payload, payload);
@@ -206,7 +350,8 @@ function createWrappedScheduler(options = {}) {
                         member: membersById.get(task.userId),
                         memberIds,
                         finalized: true,
-                        xpValues: xpByYear.get(task.year)
+                        xpValues: xpByYear.get(task.year),
+                        guild
                     });
                     await store.saveWrappedSnapshot(guildId, task.userId, task.year, payload, payload);
                     processed += 1;
@@ -246,12 +391,15 @@ function createWrappedScheduler(options = {}) {
 
 module.exports = {
     WRAPPED_SCHEMA_VERSION,
+    WRAPPED_OPENS_MONTH,
+    WRAPPED_OPENS_DAY,
     compareUserIds,
     rankYearXp,
     getPastTrackingYears,
     snapshotKey,
     selectMissingSnapshotTasks,
     isCurrentSnapshot,
+    resolveWrappedSeason,
     createWrappedService,
     createWrappedScheduler
 };

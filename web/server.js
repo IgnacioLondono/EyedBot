@@ -51,7 +51,8 @@ const guildActivityStore = require('../src/utils/guild-activity-store');
 const communityStatsStore = require('../src/utils/community-stats-store');
 const {
     createWrappedService,
-    createWrappedScheduler
+    createWrappedScheduler,
+    resolveWrappedSeason
 } = require('../src/utils/community-wrapped-service');
 const communityChallenges = require('../src/utils/community-challenges-achievements');
 const {
@@ -9489,6 +9490,12 @@ app.patch('/api/community/admin/settings', requireCommunityService, async (req, 
             }
             patch.achievementNotifications = body.achievementNotifications;
         }
+        if (body.wrappedSeasonMode !== undefined) {
+            if (!['auto', 'open', 'closed'].includes(String(body.wrappedSeasonMode))) {
+                return communityError(res, 400, 'INVALID_SETTINGS', 'wrappedSeasonMode debe ser auto, open o closed');
+            }
+            patch.wrappedSeasonMode = body.wrappedSeasonMode;
+        }
         if (body.features !== undefined) {
             if (!body.features || typeof body.features !== 'object' || Array.isArray(body.features)) {
                 return communityError(res, 400, 'INVALID_SETTINGS', 'features debe ser un objeto');
@@ -10512,9 +10519,16 @@ app.get('/api/community/wrapped/:userId/:year', requireCommunityService, async (
             year,
             member: target.member,
             memberIds,
-            currentYear
+            currentYear,
+            guild: target.guild
         });
-        return res.json({ ...payload, requestId: res.locals.communityRequestId });
+        const adminSettings = await getCommunityAdminSettings(target.guild.id).catch(() => null);
+        const season = resolveWrappedSeason(adminSettings || {}, metadata.timezone);
+        return res.json({
+            ...payload,
+            season,
+            requestId: res.locals.communityRequestId
+        });
     } catch (error) {
         console.error('Error generando Wrapped comunitario:', error);
         return communityError(res, 500, 'WRAPPED_FAILED', 'No se pudo generar el Wrapped');

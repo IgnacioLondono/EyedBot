@@ -47,6 +47,19 @@ test('genera Wrapped reutilizable con metadatos estrictos y rank anual', async (
         },
         async getYearXpValues() {
             return new Map([['10', 30], ['20', 50]]);
+        },
+        async getYearCommunityTotals() {
+            return {
+                year: 2025,
+                activeMembers: 2,
+                messages: 40,
+                voiceSeconds: 7200,
+                xpEarned: 80,
+                monthly: Array.from({ length: 12 }, (_, index) => ({
+                    month: index + 1, messages: index === 11 ? 20 : 1, voiceSeconds: 0, activeMembers: 2
+                })),
+                peakMonth: 12
+            };
         }
     };
     const service = createWrappedService({
@@ -87,6 +100,10 @@ test('genera Wrapped reutilizable con metadatos estrictos y rank anual', async (
         level: 12,
         updatedAt: '2026-01-01T00:00:00.000Z'
     });
+    assert.equal(payload.story.messages.value, 4);
+    assert.equal(payload.story.voice.hours, 1);
+    assert.equal(payload.story.growth.activeMembers, 2);
+    assert.equal(payload.story.growth.peakMonth, 12);
 });
 
 test('scheduler solo decide años cerrados desde tracking y limita el batch', () => {
