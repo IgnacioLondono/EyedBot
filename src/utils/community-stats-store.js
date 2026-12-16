@@ -2,6 +2,29 @@ const db = require('./database');
 
 const DEFAULT_TIMEZONE = String(process.env.COMMUNITY_TIMEZONE || 'UTC').trim() || 'UTC';
 const DAY_MS = 24 * 60 * 60 * 1000;
+const YEAR_STATS_TTL_MS = Math.max(
+    15_000,
+    Number.parseInt(process.env.COMMUNITY_YEAR_STATS_TTL_MS || '90000', 10) || 90_000
+);
+const yearStatsCache = new Map();
+
+function yearCacheGet(key) {
+    const hit = yearStatsCache.get(key);
+    if (!hit) return null;
+    if (hit.expiresAt <= Date.now()) {
+        yearStatsCache.delete(key);
+        return null;
+    }
+    return hit.value;
+}
+
+function yearCacheSet(key, value) {
+    yearStatsCache.set(key, { value, expiresAt: Date.now() + YEAR_STATS_TTL_MS });
+    if (yearStatsCache.size > 64) {
+        const oldest = yearStatsCache.keys().next().value;
+        if (oldest) yearStatsCache.delete(oldest);
+    }
+}
 
 function nonNegativeInt(value) {
     return Math.max(0, Number.parseInt(value || 0, 10) || 0);
@@ -257,6 +280,9 @@ async function getUserYearStats(guildId, userId, year) {
 
 async function getYearXpValues(guildId, year) {
     const safeYear = Math.max(2020, Math.min(9999, Number.parseInt(year, 10) || 2020));
+    const cacheKey = `xp:${guildId}:${safeYear}`;
+    const cached = yearCacheGet(cacheKey);
+    if (cached) return new Map(cached);
     const rows = await db.query(
         `SELECT user_id, COALESCE(SUM(xp_earned), 0) AS xp_earned
          FROM community_user_daily_stats
@@ -264,11 +290,16 @@ async function getYearXpValues(guildId, year) {
          GROUP BY user_id`,
         [String(guildId), `${safeYear}-01-01`, `${safeYear}-12-31`]
     );
-    return new Map(rows.map((row) => [String(row.user_id), nonNegativeInt(row.xp_earned)]));
+    const entries = rows.map((row) => [String(row.user_id), nonNegativeInt(row.xp_earned)]);
+    yearCacheSet(cacheKey, entries);
+    return new Map(entries);
 }
 
 async function getYearCommunityTotals(guildId, year) {
     const safeYear = Math.max(2020, Math.min(9999, Number.parseInt(year, 10) || 2020));
+    const cacheKey = `totals:${guildId}:${safeYear}`;
+    const cached = yearCacheGet(cacheKey);
+    if (cached) return cached;
     const start = `${safeYear}-01-01`;
     const end = `${safeYear}-12-31`;
     const [totals] = await db.query(
@@ -310,7 +341,7 @@ async function getYearCommunityTotals(guildId, year) {
     const peakMonth = monthly.reduce((best, entry) => (
         entry.messages > (best?.messages || 0) ? entry : best
     ), monthly[0]);
-    return {
+    const value = {
         year: safeYear,
         activeMembers: nonNegativeInt(totals?.active_members),
         messages: nonNegativeInt(totals?.messages),
@@ -319,6 +350,8 @@ async function getYearCommunityTotals(guildId, year) {
         monthly,
         peakMonth: peakMonth?.month || null
     };
+    yearCacheSet(cacheKey, value);
+    return value;
 }
 
 async function getPeriodRanking(guildId, metric = 'xp', period = 'all', now = new Date()) {

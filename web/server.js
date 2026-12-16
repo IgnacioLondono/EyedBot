@@ -9276,13 +9276,34 @@ function requireSignedTarget(req, res, rawTarget) {
     return target;
 }
 
+const communityMembershipCache = new Map();
+const COMMUNITY_MEMBERSHIP_TTL_MS = Math.max(
+    30_000,
+    Number.parseInt(process.env.COMMUNITY_MEMBERSHIP_TTL_MS || '120000', 10) || 120_000
+);
+
 async function requireCommunityMember(userId) {
     if (!getBotClient() || !COMMUNITY_GUILD_ID) return { error: 'Bot comunitario no disponible', status: 503 };
     const guild = getBotClient().guilds.cache.get(COMMUNITY_GUILD_ID);
     if (!guild) return { error: 'Servidor comunitario no disponible', status: 503 };
+    const cacheKey = String(userId);
+    const cached = communityMembershipCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now() && cached.member) {
+        // Reusar member del cache de Discord si sigue vivo; si no, el objeto cacheado.
+        const live = guild.members.cache.get(cacheKey) || cached.member;
+        return { guild, member: live };
+    }
     const member = guild.members.cache.get(userId)
         || await guild.members.fetch(userId).catch(() => null);
     if (!member || member.user?.bot) return { error: 'Debes pertenecer a EyedComun', status: 403 };
+    communityMembershipCache.set(cacheKey, {
+        member,
+        expiresAt: Date.now() + COMMUNITY_MEMBERSHIP_TTL_MS
+    });
+    if (communityMembershipCache.size > 2_000) {
+        const oldest = communityMembershipCache.keys().next().value;
+        if (oldest) communityMembershipCache.delete(oldest);
+    }
     return { guild, member };
 }
 
@@ -9441,12 +9462,23 @@ function communityMemberView(member) {
     };
 }
 
+const communityRankingCache = new Map();
+const COMMUNITY_RANKING_TTL_MS = Math.max(
+    15_000,
+    Number.parseInt(process.env.COMMUNITY_RANKING_TTL_MS || '45000', 10) || 45_000
+);
+
 async function communityRanking(guildId) {
+    const key = String(guildId);
+    const cached = communityRankingCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
     const users = await levelingStore.listGuildUsersMerged(guildId);
-    return [...users].sort((a, b) => (
+    const value = [...users].sort((a, b) => (
         (Number(b.xp) || 0) - (Number(a.xp) || 0)
         || (Number(b.messageCount) || 0) - (Number(a.messageCount) || 0)
     ));
+    communityRankingCache.set(key, { value, expiresAt: Date.now() + COMMUNITY_RANKING_TTL_MS });
+    return value;
 }
 
 app.get('/api/community/membership/:userId', requireCommunityService, async (req, res) => {
@@ -9635,14 +9667,13 @@ app.get('/api/community/profile/:userId', requireCommunityService, async (req, r
     try {
         const userId = requireSignedTarget(req, res, req.params.userId);
         if (!userId) return;
-        const access = await requireCommunityMember(userId);
-        if (access.error) return communityError(res, access.status, 'MEMBERSHIP_REQUIRED', access.error);
+        const access = req.communityIdentity;
 
         const [state, gacha, ranking, activity, appearance] = await Promise.all([
             levelingStore.getUserState(access.guild.id, userId),
             gachaStore.getProfile(access.guild.id, userId),
             communityRanking(access.guild.id),
-            communityStatsStore.getUserDailyStats(access.guild.id, userId, 180),
+            communityStatsStore.getUserDailyStats(access.guild.id, userId, 90),
             // Sin forceRefresh en cada visita: evita rate-limit de Discord y timeouts en EyedComun.
             communityMemberSummary(access.member, {}, null)
         ]);
@@ -10493,39 +10524,48 @@ app.get('/api/community/wrapped/:userId/:year', requireCommunityService, async (
         if (!userId) return;
         const yearText = String(req.params.year || '');
         const year = /^\d{4}$/.test(yearText) ? Number(yearText) : Number.NaN;
-        const metadata = await communityStatsStore.getTrackingMetadata(req.communityIdentity.guild.id);
+        const access = req.communityIdentity;
+        const metadata = await communityStatsStore.getTrackingMetadata(access.guild.id);
         const currentYear = Number(communityStatsStore.dateKey(new Date(), metadata.timezone).slice(0, 4));
         const trackingYear = metadata.trackingStartedAt
             ? Number(communityStatsStore.dateKey(metadata.trackingStartedAt, metadata.timezone).slice(0, 4))
             : null;
         if (!Number.isInteger(year) || year < 2020 || year > currentYear) {
-            return communityError(res, 400, 'INVALID_WRAPPED_YEAR', 'AÃ±o invÃ¡lido');
+            return communityError(res, 400, 'INVALID_WRAPPED_YEAR', 'Año inválido');
         }
         if (!trackingYear || year < trackingYear) {
             return communityError(
                 res,
                 404,
                 'WRAPPED_DATA_UNAVAILABLE',
-                'No existe tracking para ese aÃ±o'
+                'No existe tracking para ese año'
             );
         }
-        const target = await requireCommunityMember(userId);
-        if (target.error) return communityError(res, target.status, 'MEMBER_NOT_FOUND', target.error);
-        const memberIds = (await communityHumanMembers(target.guild))
-            .map((member) => String(member.user.id));
+        // Sin guild.members.fetch completo: basta XP del año + el usuario actual.
+        const annualXp = await communityStatsStore.getYearXpValues(access.guild.id, year);
+        const memberIds = Array.from(new Set([
+            ...annualXp.keys(),
+            String(userId)
+        ]));
         const payload = await communityWrapped.getOrGenerate({
-            guildId: target.guild.id,
+            guildId: access.guild.id,
             userId,
             year,
-            member: target.member,
+            member: access.member,
             memberIds,
             currentYear,
-            guild: target.guild
+            guild: access.guild,
+            xpValues: annualXp
         });
-        const adminSettings = await getCommunityAdminSettings(target.guild.id).catch(() => null);
+        const adminSettings = await getCommunityAdminSettings(access.guild.id).catch(() => null);
         const season = resolveWrappedSeason(adminSettings || {}, metadata.timezone);
         return res.json({
             ...payload,
+            guild: {
+                id: String(access.guild.id),
+                name: access.guild.name || 'EyedComun',
+                iconUrl: access.guild.iconURL?.({ size: 256 }) || null
+            },
             season,
             requestId: res.locals.communityRequestId
         });

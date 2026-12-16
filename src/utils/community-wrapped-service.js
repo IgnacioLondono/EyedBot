@@ -193,12 +193,19 @@ async function buildFeaturedMembers(guild, annualXp, limit = 5) {
         ))
         .slice(0, limit);
 
-    const resolved = await Promise.all(ranked.map(async (entry, index) => {
-        let member = guild?.members?.cache?.get(entry.userId) || null;
-        if (!member && guild?.members?.fetch) {
-            member = await guild.members.fetch(entry.userId).catch(() => null);
+    // Solo cache de Discord: evitar N fetches que alargan el Wrapped.
+    return ranked.map((entry, index) => {
+        const member = guild?.members?.cache?.get(entry.userId) || null;
+        if (!member || member.user?.bot) {
+            return {
+                userId: entry.userId,
+                displayName: `Miembro`,
+                username: entry.userId,
+                avatarUrl: null,
+                xpEarned: entry.xpEarned,
+                rank: index + 1
+            };
         }
-        if (!member || member.user?.bot) return null;
         return {
             userId: entry.userId,
             displayName: member.displayName || member.user.globalName || member.user.username,
@@ -207,31 +214,36 @@ async function buildFeaturedMembers(guild, annualXp, limit = 5) {
             xpEarned: entry.xpEarned,
             rank: index + 1
         };
-    }));
-    return resolved.filter(Boolean);
+    });
 }
 
 async function buildUserAchievements(guildId, userId) {
     try {
-        const { getAchievements } = require('./community-challenges-achievements');
-        const result = await getAchievements(guildId, userId);
-        return (result.items || [])
-            .filter((item) => item.unlocked)
-            .slice(0, 8)
-            .map((item) => ({
-                id: item.id,
-                title: item.definition?.title || item.id,
-                description: item.definition?.description || '',
-                unlockedAt: item.unlockedAt || null
-            }));
+        // Lectura directa: evita evaluateUser completo en cada Wrapped.
+        const db = require('./database');
+        const rows = await db.query(
+            `SELECT u.achievement_id, u.unlocked_at, d.title, d.description
+             FROM achievement_unlocks u
+             LEFT JOIN achievement_definitions d ON d.achievement_id = u.achievement_id
+             WHERE u.guild_id = ? AND u.user_id = ?
+             ORDER BY u.unlocked_at DESC
+             LIMIT 8`,
+            [String(guildId), String(userId)]
+        );
+        return (rows || []).map((row) => ({
+            id: String(row.achievement_id),
+            title: row.title || String(row.achievement_id),
+            description: row.description || '',
+            unlockedAt: row.unlocked_at ? new Date(row.unlocked_at).toISOString() : null
+        }));
     } catch {
         return [];
     }
 }
 
 const LIVE_WRAPPED_CACHE_TTL_MS = Math.max(
-    15_000,
-    Number.parseInt(process.env.COMMUNITY_WRAPPED_LIVE_CACHE_MS, 10) || 60_000
+    30_000,
+    Number.parseInt(process.env.COMMUNITY_WRAPPED_LIVE_CACHE_MS, 10) || 180_000
 );
 
 function createWrappedService(options = {}) {
@@ -408,7 +420,7 @@ function createWrappedService(options = {}) {
         };
     }
 
-    async function getOrGenerate({ guildId, userId, year, member, memberIds, currentYear, guild }) {
+    async function getOrGenerate({ guildId, userId, year, member, memberIds, currentYear, guild, xpValues }) {
         const finalized = Number(year) < Number(currentYear);
         if (finalized) {
             const existing = await store.getWrappedSnapshot(guildId, userId, year);
@@ -425,7 +437,7 @@ function createWrappedService(options = {}) {
             }
         }
         const payload = await generate({
-            guildId, userId, year, member, memberIds, finalized, guild
+            guildId, userId, year, member, memberIds, finalized, guild, xpValues
         });
         if (finalized) {
             await store.saveWrappedSnapshot(guildId, userId, year, payload, payload);
