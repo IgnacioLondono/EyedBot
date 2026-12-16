@@ -1,7 +1,7 @@
 const defaultStore = require('./community-stats-store');
 const defaultLevelingStore = require('./leveling-store');
 
-const WRAPPED_SCHEMA_VERSION = 6;
+const WRAPPED_SCHEMA_VERSION = 7;
 const DEFAULT_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_BATCH_SIZE = 25;
 const WRAPPED_OPENS_MONTH = 12;
@@ -108,6 +108,7 @@ function normalizeRoleName(value) {
 
 async function collectCommunityGames(guild, guildId, year, userId) {
     const byKey = new Map();
+    const uid = String(userId);
 
     // Roles de juegos del servidor (onboarding EyedBot), no presencia Discord "ahora".
     for (const def of COMMUNITY_GAME_ROLES) {
@@ -115,15 +116,16 @@ async function collectCommunityGames(guild, guildId, year, userId) {
             def.names.includes(normalizeRoleName(entry.name))
         )) || null;
         if (!role) continue;
-        const humans = [...role.members.values()].filter((member) => !member.user?.bot);
-        if (!humans.length) continue;
+        // size/has evitan materializar toda la colección de miembros del rol.
+        const members = Math.max(0, Number(role.members?.size) || 0);
+        if (!members) continue;
         byKey.set(def.key, {
             key: def.key,
             name: def.label,
             icon: def.icon,
-            members: humans.length,
+            members,
             sessions: 0,
-            mine: humans.some((member) => String(member.id) === String(userId)),
+            mine: Boolean(role.members?.has?.(uid)),
             source: 'role'
         });
     }
@@ -191,24 +193,22 @@ async function buildFeaturedMembers(guild, annualXp, limit = 5) {
         ))
         .slice(0, limit);
 
-    const out = [];
-    for (let index = 0; index < ranked.length; index += 1) {
-        const entry = ranked[index];
+    const resolved = await Promise.all(ranked.map(async (entry, index) => {
         let member = guild?.members?.cache?.get(entry.userId) || null;
         if (!member && guild?.members?.fetch) {
             member = await guild.members.fetch(entry.userId).catch(() => null);
         }
-        if (!member || member.user?.bot) continue;
-        out.push({
+        if (!member || member.user?.bot) return null;
+        return {
             userId: entry.userId,
             displayName: member.displayName || member.user.globalName || member.user.username,
             username: member.user.username,
-            avatarUrl: member.displayAvatarURL?.({ size: 256 }) || null,
+            avatarUrl: member.displayAvatarURL?.({ size: 128 }) || null,
             xpEarned: entry.xpEarned,
             rank: index + 1
-        });
-    }
-    return out;
+        };
+    }));
+    return resolved.filter(Boolean);
 }
 
 async function buildUserAchievements(guildId, userId) {
@@ -229,15 +229,21 @@ async function buildUserAchievements(guildId, userId) {
     }
 }
 
+const LIVE_WRAPPED_CACHE_TTL_MS = Math.max(
+    15_000,
+    Number.parseInt(process.env.COMMUNITY_WRAPPED_LIVE_CACHE_MS, 10) || 60_000
+);
+
 function createWrappedService(options = {}) {
     const store = options.store || defaultStore;
     const levelingStore = options.levelingStore || defaultLevelingStore;
     const now = options.now || (() => new Date());
+    const liveCache = new Map();
     const memberView = options.memberView || ((member) => ({
         id: member.user.id,
         username: member.user.username,
         displayName: member.displayName || member.user.globalName || member.user.username,
-        avatarUrl: member.displayAvatarURL?.({ size: 256 }) || null,
+        avatarUrl: member.displayAvatarURL?.({ size: 128 }) || null,
         joinedAt: member.joinedAt?.toISOString?.() || null
     }));
 
@@ -261,11 +267,21 @@ function createWrappedService(options = {}) {
             buildUserAchievements(guildId, userId),
             collectCommunityGames(guild, guildId, year, userId)
         ]);
-        const favoriteGame = (
-            games.find((game) => game.mine)?.name
-            || games[0]?.name
-            || null
-        );
+        const yourGames = games.filter((game) => game.mine);
+        const communityLead = games.find((game) => !game.mine) || games[0] || null;
+        const favoriteGame = yourGames[0]?.name || communityLead?.name || null;
+        const gamesCopy = (() => {
+            if (yourGames.length && communityLead && yourGames[0].name !== communityLead.name) {
+                return `Tú: ${yourGames.map((g) => g.name).slice(0, 2).join(', ')}. En el servidor lidera ${communityLead.name}.`;
+            }
+            if (yourGames.length) {
+                return `Tus juegos este año: ${yourGames.map((g) => g.name).slice(0, 3).join(', ')}.`;
+            }
+            if (communityLead) {
+                return `En la comunidad este año destaca ${communityLead.name}.`;
+            }
+            return 'Aún no hay roles de juegos ni partidas EyedBot registradas este año.';
+        })();
 
         const highlights = [];
         if (lifetimeLevel > 0) {
@@ -287,20 +303,32 @@ function createWrappedService(options = {}) {
             highlights.push(`${favoriteGame} destaca entre los juegos de la comunidad este año.`);
         }
 
+        const messageShare = community.messages > 0
+            ? Math.round((period.messages / community.messages) * 1000) / 10
+            : null;
+        const voiceShare = community.voiceSeconds > 0
+            ? Math.round((period.voiceSeconds / community.voiceSeconds) * 1000) / 10
+            : null;
         const story = {
+            mode: 'combined',
             messages: {
                 value: period.messages,
+                serverValue: community.messages,
+                sharePct: messageShare,
                 perActiveDay: period.activeDays > 0 ? Math.round(period.messages / period.activeDays) : 0,
                 favoriteDay: period.favoriteDay,
-                copy: period.messages > 0
-                    ? `${period.messages.toLocaleString('es')} mensajes que mantuvieron viva la casa.`
+                copy: period.messages > 0 || community.messages > 0
+                    ? `Tú escribiste ${period.messages.toLocaleString('es')} mensajes; el servidor sumó ${community.messages.toLocaleString('es')}${messageShare != null ? ` · aportaste ${messageShare}%` : ''}.`
                     : 'Aún no hay mensajes registrados este año.'
             },
             voice: {
                 hours: voiceHours,
                 seconds: period.voiceSeconds,
-                copy: period.voiceSeconds > 0
-                    ? `${voiceHours} horas en llamada. La voz también cuenta.`
+                serverHours: communityVoiceHours,
+                serverSeconds: community.voiceSeconds,
+                sharePct: voiceShare,
+                copy: period.voiceSeconds > 0 || community.voiceSeconds > 0
+                    ? `Tú: ${voiceHours} h en voz. Servidor: ${communityVoiceHours} h${voiceShare != null ? ` · ${voiceShare}% del total` : ''}.`
                     : 'Todavía no hay tiempo de voz registrado este año.'
             },
             featuredMembers,
@@ -313,6 +341,7 @@ function createWrappedService(options = {}) {
                 mine: Boolean(game.mine),
                 source: game.source
             })),
+            gamesCopy,
             favoriteGame,
             growth: {
                 memberCount: Number(guild?.memberCount) || 0,
@@ -321,15 +350,30 @@ function createWrappedService(options = {}) {
                 totalVoiceHours: communityVoiceHours,
                 peakMonth: community.peakMonth,
                 monthly: community.monthly,
+                yourActiveDays: period.activeDays,
+                yourXpEarned: period.xpEarned,
+                yourRank: rank,
                 copy: community.activeMembers > 0
-                    ? `${community.activeMembers.toLocaleString('es')} personas activas y ${community.messages.toLocaleString('es')} mensajes en el servidor.`
+                    ? `El servidor tuvo ${community.activeMembers.toLocaleString('es')} activos y ${community.messages.toLocaleString('es')} mensajes. Tú estuviste ${period.activeDays} días${rank ? ` · #${rank}` : ''}.`
                     : 'El crecimiento de este año todavía se está midiendo.'
             },
             achievements,
             achievementsCopy: achievements.length
-                ? `Desbloqueaste ${achievements.length} logro${achievements.length === 1 ? '' : 's'} en EyedComun.`
-                : 'Sigue participando para desbloquear logros de la comunidad.',
-            closing: 'Gracias por ser parte de EyedComun. Nos vemos en el próximo capítulo.'
+                ? `Desbloqueaste ${achievements.length} logro${achievements.length === 1 ? '' : 's'}; la comunidad también avanzó juntas este ${year}.`
+                : 'Sigue participando para desbloquear logros junto a la comunidad.',
+            summary: {
+                yourMessages: period.messages,
+                serverMessages: community.messages,
+                yourVoiceHours: voiceHours,
+                serverVoiceHours: communityVoiceHours,
+                favoriteGame,
+                yourRank: rank,
+                yourLevel: lifetimeLevel,
+                activeMembers: community.activeMembers
+            },
+            closing: yourGames.length
+                ? `Gracias por ser parte de EyedComun. Tú y el servidor compartieron ${yourGames.map((g) => g.name).slice(0, 2).join(' y ')} este año.`
+                : 'Gracias por ser parte de EyedComun. Tu año y el del servidor van juntos. Nos vemos en el próximo capítulo.'
         };
 
         return {
@@ -369,12 +413,32 @@ function createWrappedService(options = {}) {
         if (finalized) {
             const existing = await store.getWrappedSnapshot(guildId, userId, year);
             if (isCurrentSnapshot(existing)) return existing;
+        } else {
+            const cacheKey = `${String(guildId)}:${String(userId)}:${Number(year)}`;
+            const cached = liveCache.get(cacheKey);
+            if (cached && cached.expiresAt > Date.now() && isCurrentSnapshot({ ...cached.value, finalized: true })) {
+                return cached.value;
+            }
+            // Cache hit laxo: schema v7+ con story basta para el año en curso.
+            if (cached && cached.expiresAt > Date.now() && cached.value?.story) {
+                return cached.value;
+            }
         }
         const payload = await generate({
             guildId, userId, year, member, memberIds, finalized, guild
         });
         if (finalized) {
             await store.saveWrappedSnapshot(guildId, userId, year, payload, payload);
+        } else {
+            const cacheKey = `${String(guildId)}:${String(userId)}:${Number(year)}`;
+            liveCache.set(cacheKey, {
+                value: payload,
+                expiresAt: Date.now() + LIVE_WRAPPED_CACHE_TTL_MS
+            });
+            if (liveCache.size > 200) {
+                const oldest = liveCache.keys().next().value;
+                if (oldest) liveCache.delete(oldest);
+            }
         }
         return payload;
     }
