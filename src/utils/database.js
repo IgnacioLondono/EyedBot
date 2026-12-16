@@ -743,7 +743,11 @@ const database = {
             if (isConnectionError(error)) {
                 setDbUnavailable(error, 'query');
             }
-            console.error('Error en database.query():', error.message);
+            const msg = String(error?.message || '');
+            // Migraciones idempotentes (ADD COLUMN) esperan este error si la columna ya existe.
+            if (!/Duplicate column name/i.test(msg)) {
+                console.error('Error en database.query():', error.message);
+            }
             throw error;
         }
     },

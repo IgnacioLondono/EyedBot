@@ -201,22 +201,63 @@ function createVoiceMonitor({
         return getStatus();
     }
 
+    function resolveExistingVoiceConnection(guildId) {
+        const gid = String(guildId || '');
+        const fromRegistry = findVoiceConnection(gid);
+        if (fromRegistry) {
+            let fromTts = false;
+            try {
+                const tts = require('./tts-voice-manager');
+                fromTts = Boolean(tts.hasGuildSession?.(gid));
+            } catch {
+                fromTts = false;
+            }
+            return { connection: fromRegistry, fromTts };
+        }
+        try {
+            const tts = require('./tts-voice-manager');
+            if (tts.hasGuildSession?.(gid)) {
+                const sess = tts.sessions?.get?.(gid);
+                if (sess?.connection) return { connection: sess.connection, fromTts: true };
+            }
+        } catch {
+            // TTS opcional / no cargado
+        }
+        return { connection: null, fromTts: false };
+    }
+
     async function start(client, { guildId, channelId, consented }) {
         if (consented !== true) throw new Error('Confirma que todas las personas presentes dieron su consentimiento.');
         if (!client?.isReady?.()) throw new Error('El bot aún no está conectado a Discord.');
         if (active || starting) throw new Error('Ya hay una sesión de monitoreo activa o en proceso de conexión.');
 
         const guild = client.guilds.cache.get(String(guildId));
-        const channel = guild?.channels.cache.get(String(channelId));
+        let channel = guild?.channels.cache.get(String(channelId));
         if (!guild || !channel || channel.type !== ChannelType.GuildVoice) {
             throw new Error('El canal de voz seleccionado no está disponible.');
         }
-        const participants = [...channel.members.values()].filter((member) => !member.user.bot);
-        if (!participants.length) throw new Error('El canal no tiene participantes humanos conectados.');
-        const existingConnection = findVoiceConnection(guild.id);
-        if (existingConnection && existingConnection.joinConfig.channelId !== channel.id) {
-            throw new Error('El bot ya está conectado a otro canal de voz en este servidor; no se moverá para evitar interrumpirlo.');
+
+        const { connection: existingConnection, fromTts } = resolveExistingVoiceConnection(guild.id);
+        const liveChannelId = existingConnection?.joinConfig?.channelId
+            ? String(existingConnection.joinConfig.channelId)
+            : '';
+        // Si hay TTS (u otra sesión) en otro canal del mismo guild, enganchar ahí
+        // en vez de mover al bot o fallar: el panel pedía reutilizar esa sesión.
+        if (existingConnection && liveChannelId && liveChannelId !== String(channel.id)) {
+            if (fromTts) {
+                const liveChannel = guild.channels.cache.get(liveChannelId);
+                if (!liveChannel || liveChannel.type !== ChannelType.GuildVoice) {
+                    throw new Error('Hay una sesión TTS activa, pero su canal de voz ya no está disponible.');
+                }
+                channel = liveChannel;
+            } else {
+                throw new Error('El bot ya está conectado a otro canal de voz en este servidor; no se moverá para evitar interrumpirlo.');
+            }
         }
+
+        await channel.fetch?.().catch(() => null);
+        const participants = [...channel.members.values()].filter((member) => !member.user?.bot);
+        if (!participants.length) throw new Error('El canal no tiene participantes humanos conectados.');
         const originalSelfMute = existingConnection?.joinConfig.selfMute === true;
         const originalSelfDeaf = existingConnection?.joinConfig.selfDeaf === true;
 
@@ -261,6 +302,7 @@ function createVoiceMonitor({
             channel,
             connection,
             ownsConnection: !existingConnection,
+            reusedFromTts: Boolean(existingConnection && fromTts),
             originalSelfMute,
             originalSelfDeaf,
             streams: new Map(),
@@ -333,6 +375,7 @@ function createVoiceMonitor({
             channelId: active.channel.id,
             channelName: active.channel.name,
             reusedConnection: !active.ownsConnection,
+            reusedFromTts: Boolean(active.reusedFromTts),
             selfMute: active.connection.joinConfig.selfMute,
             selfDeaf: active.connection.joinConfig.selfDeaf
         };

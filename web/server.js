@@ -1,4 +1,4 @@
-﻿// Cargar variables de entorno desde la raÃ­z del proyecto
+﻿// Cargar variables de entorno desde la raíz del proyecto
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
@@ -236,7 +236,7 @@ app.post('/api/billing/webhook',
         return res.status(503).json({ error: 'Webhook de Mercado Pago no configurado de forma segura' });
     }
     if (MP_WEBHOOK_SECRET && !validateMercadoPagoWebhookSignature(req, preapprovalId)) {
-        return res.status(401).json({ error: 'Firma MP invÃ¡lida' });
+        return res.status(401).json({ error: 'Firma MP inválida' });
     }
 
     if (!preapprovalId) {
@@ -261,7 +261,7 @@ app.post('/api/billing/webhook',
         await billingStore.markEventProcessed(fingerprint, { sourceEvent: topic || 'mp_webhook' });
         return res.json({ ok: true });
     } catch (error) {
-        console.error('âŒ Error procesando webhook Mercado Pago:', error?.response?.data || error?.message || error);
+        console.error('❌ Error procesando webhook Mercado Pago:', error?.response?.data || error?.message || error);
         return res.status(500).json({ error: 'No se pudo procesar webhook' });
     }
 });
@@ -348,7 +348,7 @@ async function resolveLivePresence(discordUserId) {
                 return payload;
             }
         } catch {
-            // Usuario no estÃ¡ en este guild
+            // Usuario no está en este guild
         }
     }
 
@@ -445,7 +445,7 @@ function validateMercadoPagoWebhookSignature(req, preapprovalId = '') {
     const { ts, v1 } = parseMercadoPagoSignatureHeader(signatureHeader);
     if (!ts || !v1 || !requestId || !preapprovalId) return false;
 
-    // PatrÃ³n de manifiesto recomendado por Mercado Pago para webhooks.
+    // Patrón de manifiesto recomendado por Mercado Pago para webhooks.
     const manifest = `id:${preapprovalId};request-id:${requestId};ts:${ts};`;
     const expected = crypto
         .createHmac('sha256', MP_WEBHOOK_SECRET)
@@ -500,7 +500,7 @@ const PREMIUM_DISCORD_IDS = (() => {
         .map((value) => String(value || '').trim().replace(/^['"]+|['"]+$/g, ''))
         .filter(Boolean);
 })();
-/** Tarjeta PNG / imagen con fondo en bienvenidas â€” activar con WELCOME_CARD_STYLE_ENABLED=true en Portainer. */
+/** Tarjeta PNG / imagen con fondo en bienvenidas — activar con WELCOME_CARD_STYLE_ENABLED=true en Portainer. */
 const WELCOME_CARD_STYLE_ENABLED = envValue('WELCOME_CARD_STYLE_ENABLED', 'true').toLowerCase() === 'true';
 const WEB_PUBLIC_ORIGIN = envValue('WEB_PUBLIC_ORIGIN') || envValue('PUBLIC_ORIGIN');
 const MP_ACCESS_TOKEN = envValue('MP_ACCESS_TOKEN');
@@ -601,8 +601,8 @@ const apiRateLimiter = rateLimit({
     max: IS_PRODUCTION ? 2000 : 5000,
     standardHeaders: true,
     legacyHeaders: false,
-    message: { error: 'LÃ­mite de solicitudes alcanzado. Espera un momento.' },
-    // Panel autenticado + previews de welcome: sin lÃ­mite (Card Studio dispara muchas peticiones).
+    message: { error: 'Límite de solicitudes alcanzado. Espera un momento.' },
+    // Panel autenticado + previews de welcome: sin límite (Card Studio dispara muchas peticiones).
     skip: (req) => {
         const url = String(req.originalUrl || req.url || '');
         if (url.startsWith('/api/community')) return true;
@@ -626,14 +626,14 @@ function assertProductionSecurityConfig() {
     if (!OWNER_DISCORD_IDS.length) issues.push('WEB_OWNER_DISCORD_ID faltante');
     if (WEB_PUBLIC_ORIGIN && !/^https:\/\//i.test(WEB_PUBLIC_ORIGIN)) {
         if (!ALLOW_INSECURE_LOCAL_ORIGIN || !isLocalNetworkOrigin(WEB_PUBLIC_ORIGIN)) {
-            issues.push('WEB_PUBLIC_ORIGIN debe ser HTTPS en producciÃ³n (o permitir origen local explÃ­citamente)');
+            issues.push('WEB_PUBLIC_ORIGIN debe ser HTTPS en producción (o permitir origen local explícitamente)');
         }
     }
     if (MP_ACCESS_TOKEN && !MP_WEBHOOK_SECRET) {
-        issues.push('MP_WEBHOOK_SECRET es obligatorio cuando MP_ACCESS_TOKEN estÃ¡ activo');
+        issues.push('MP_WEBHOOK_SECRET es obligatorio cuando MP_ACCESS_TOKEN está activo');
     }
     if (issues.length) {
-        throw new Error(`ConfiguraciÃ³n insegura para producciÃ³n: ${issues.join(', ')}`);
+        throw new Error(`Configuración insegura para producción: ${issues.join(', ')}`);
     }
 }
 
@@ -658,7 +658,7 @@ function handleOwnerAttachmentUpload(req, res, next) {
     ownerAttachmentUpload.single('attachmentFile')(req, res, (err) => {
         if (err) {
             if (err.code === 'LIMIT_FILE_SIZE') {
-                return res.status(413).json({ error: 'El archivo supera el lÃ­mite de 1 GB' });
+                return res.status(413).json({ error: 'El archivo supera el límite de 1 GB' });
             }
             return res.status(400).json({ error: err.message || 'Error al procesar el archivo' });
         }
@@ -760,7 +760,7 @@ async function safeDbGet(key, fallback = null, timeoutMs = 3000) {
     try {
         return await Promise.race([db.get(key), timeoutAfter(timeoutMs, `db.get timeout: ${key}`)]);
     } catch (error) {
-        console.warn(`âš ï¸ safeDbGet fallback for ${key}:`, error.message);
+        console.warn(`⚠️ safeDbGet fallback for ${key}:`, error.message);
         return fallback;
     }
 }
@@ -770,7 +770,7 @@ async function safeDbSet(key, value, timeoutMs = 3000) {
         await Promise.race([db.set(key, value), timeoutAfter(timeoutMs, `db.set timeout: ${key}`)]);
         return true;
     } catch (error) {
-        console.warn(`âš ï¸ safeDbSet failed for ${key}:`, error.message);
+        console.warn(`⚠️ safeDbSet failed for ${key}:`, error.message);
         return false;
     }
 }
@@ -805,7 +805,7 @@ function queueSessionPersist(store, sid, sessionData, expires) {
     const timer = setTimeout(() => {
         sessionPersistTimers.delete(key);
         db.set(dbKey, payload).catch((error) => {
-            warnSessionPersistThrottled(`âš ï¸ session persist error: ${error?.message || error}`);
+            warnSessionPersistThrottled(`⚠️ session persist error: ${error?.message || error}`);
         });
     }, SESSION_PERSIST_DEBOUNCE_MS);
 
@@ -823,7 +823,7 @@ async function flushSessionPersist(sid) {
     try {
         await db.set(pending.dbKey, pending.payload);
     } catch (error) {
-        warnSessionPersistThrottled(`âš ï¸ session flush error: ${error?.message || error}`);
+        warnSessionPersistThrottled(`⚠️ session flush error: ${error?.message || error}`);
     }
 }
 
@@ -873,10 +873,10 @@ class MySqlSessionStore extends session.Store {
         const timeoutId = setTimeout(() => {
             const fallback = readSessionL1(sid);
             if (fallback) {
-                console.warn('âš ï¸ session.get timeout â€” usando cachÃ© en memoria de la sesiÃ³n');
+                console.warn('⚠️ session.get timeout — usando caché en memoria de la sesión');
                 return finish(null, fallback);
             }
-            console.warn('âš ï¸ session.get timeout â€” sin sesiÃ³n disponible');
+            console.warn('⚠️ session.get timeout — sin sesión disponible');
             finish(null, null);
         }, SESSION_STORE_TIMEOUT_MS);
 
@@ -902,10 +902,10 @@ class MySqlSessionStore extends session.Store {
                 clearTimeout(timeoutId);
                 const fallback = readSessionL1(sid);
                 if (fallback) {
-                    console.warn('âš ï¸ session.get error â€” usando cachÃ© en memoria:', error?.message || error);
+                    console.warn('⚠️ session.get error — usando caché en memoria:', error?.message || error);
                     return finish(null, fallback);
                 }
-                console.warn('âš ï¸ session.get error:', error?.message || error);
+                console.warn('⚠️ session.get error:', error?.message || error);
                 finish(null, null);
             });
     }
@@ -926,7 +926,7 @@ class MySqlSessionStore extends session.Store {
         const finish = (error) => callback && callback(error || null);
         const flushPromise = pending
             ? db.set(pending.dbKey, pending.payload).catch((error) => {
-                warnSessionPersistThrottled(`âš ï¸ session flush error: ${error?.message || error}`);
+                warnSessionPersistThrottled(`⚠️ session flush error: ${error?.message || error}`);
             })
             : Promise.resolve();
 
@@ -975,17 +975,17 @@ class MySqlSessionStore extends session.Store {
 
 // Validar variables de entorno requeridas
 if (!CLIENT_ID) {
-    console.error('âŒ ERROR: CLIENT_ID no estÃ¡ configurado en .env');
-    console.log('ðŸ’¡ Agrega CLIENT_ID=tu_client_id a tu archivo .env');
+    console.error('❌ ERROR: CLIENT_ID no está configurado en .env');
+    console.log('💡 Agrega CLIENT_ID=tu_client_id a tu archivo .env');
 }
 
 if (!CLIENT_SECRET) {
-    console.error('âŒ ERROR: CLIENT_SECRET no estÃ¡ configurado en .env');
-    console.log('ðŸ’¡ Agrega CLIENT_SECRET=tu_client_secret a tu archivo .env');
-    console.log('ðŸ’¡ ObtÃ©n el CLIENT_SECRET de Discord Developer Portal > OAuth2');
+    console.error('❌ ERROR: CLIENT_SECRET no está configurado en .env');
+    console.log('💡 Agrega CLIENT_SECRET=tu_client_secret a tu archivo .env');
+    console.log('💡 Obtén el CLIENT_SECRET de Discord Developer Portal > OAuth2');
 }
 
-// ConfiguraciÃ³n de OAuth2
+// Configuración de OAuth2
 const redirectUri = process.env.REDIRECT_URI || `http://localhost:${PORT}/callback`;
 const redirectIsHttps = /^https:\/\//i.test(redirectUri);
 const cookieSecure = (process.env.SESSION_COOKIE_SECURE || (redirectIsHttps ? 'true' : 'false')).toLowerCase() === 'true';
@@ -996,11 +996,11 @@ const oauth = new DiscordOauth2({
     redirectUri: redirectUri
 });
 
-console.log('ðŸ” OAuth2 configurado:');
-console.log(`   Client ID: ${CLIENT_ID ? 'âœ… Configurado' : 'âŒ Faltante'}`);
-console.log(`   Client Secret: ${CLIENT_SECRET ? 'âœ… Configurado' : 'âŒ Faltante'}`);
+console.log('🔐 OAuth2 configurado:');
+console.log(`   Client ID: ${CLIENT_ID ? '✅ Configurado' : '❌ Faltante'}`);
+console.log(`   Client Secret: ${CLIENT_SECRET ? '✅ Configurado' : '❌ Faltante'}`);
 console.log(`   Redirect URI: ${redirectUri}`);
-console.log(`   Session Cookie Secure: ${cookieSecure ? 'âœ… true' : 'âš ï¸ false (HTTP/local)'}`);
+console.log(`   Session Cookie Secure: ${cookieSecure ? '✅ true' : '⚠️ false (HTTP/local)'}`);
 
 // Middleware
 app.use(helmet({
@@ -1085,7 +1085,7 @@ app.use(session({
     name: 'tulabot.session'
 }));
 
-// DespuÃ©s de session para poder saltar el lÃ­mite a usuarios autenticados del panel.
+// Después de session para poder saltar el límite a usuarios autenticados del panel.
 app.use('/api/', apiRateLimiter);
 
 const panelFaviconIcoPath = path.join(__dirname, 'panel', 'app', 'favicon.ico');
@@ -1120,7 +1120,7 @@ app.use('/uploads', express.static(uploadsRoot, {
     }
 }));
 
-// Variable global para el cliente del bot (se inyectarÃ¡ desde index.js)
+// Variable global para el cliente del bot (se inyectará desde index.js)
 const { AsyncLocalStorage } = require('async_hooks');
 const { runWithBotScope, MAIN_BOT_ID } = require('../src/utils/config-scope');
 const botClientAls = new AsyncLocalStorage();
@@ -1344,7 +1344,7 @@ function extFromMimeOrName(mimeType = '', originalName = '') {
     return ['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(fromName) ? (fromName === '.jpeg' ? '.jpg' : fromName) : '.jpg';
 }
 
-/** URL absoluta para archivos bajo /public (embeds de Discord, etc.). Usa WEB_PUBLIC_ORIGIN o PUBLIC_ORIGIN si estÃ¡ definida. */
+/** URL absoluta para archivos bajo /public (embeds de Discord, etc.). Usa WEB_PUBLIC_ORIGIN o PUBLIC_ORIGIN si está definida. */
 function buildPublicUploadUrl(req, publicPath) {
     const p = String(publicPath || '').startsWith('/') ? String(publicPath) : `/${publicPath}`;
     const fromEnv = String(process.env.WEB_PUBLIC_ORIGIN || process.env.PUBLIC_ORIGIN || '').trim().replace(/\/+$/, '');
@@ -1552,14 +1552,14 @@ async function resolveGuildOwnerProfile(guild) {
     }
 
     if (!getBotClient()) {
-        return { id: ownerId, tag: `Â·Â·Â·${ownerId.slice(-4)}`, avatar: null };
+        return { id: ownerId, tag: `···${ownerId.slice(-4)}`, avatar: null };
     }
 
     try {
         const user = await getBotClient().users.fetch(ownerId);
         return {
             id: ownerId,
-            tag: user.tag || user.username || `Â·Â·Â·${ownerId.slice(-4)}`,
+            tag: user.tag || user.username || `···${ownerId.slice(-4)}`,
             avatar: user.displayAvatarURL({ dynamic: true, size: 128 })
         };
     } catch {
@@ -1567,13 +1567,13 @@ async function resolveGuildOwnerProfile(guild) {
             const member = await guild.members.fetch(ownerId);
             return {
                 id: ownerId,
-                tag: member.user?.tag || member.displayName || `Â·Â·Â·${ownerId.slice(-4)}`,
+                tag: member.user?.tag || member.displayName || `···${ownerId.slice(-4)}`,
                 avatar: typeof member.displayAvatarURL === 'function'
                     ? member.displayAvatarURL({ dynamic: true, size: 128 })
                     : null
             };
         } catch {
-            return { id: ownerId, tag: `Â·Â·Â·${ownerId.slice(-4)}`, avatar: null };
+            return { id: ownerId, tag: `···${ownerId.slice(-4)}`, avatar: null };
         }
     }
 }
@@ -1707,7 +1707,7 @@ function readLoginAnalyticsFromFile() {
         const parsed = JSON.parse(raw || '{}');
         return normalizeLoginAnalytics(parsed);
     } catch (error) {
-        console.warn('âš ï¸ No se pudo leer web-login-registry.json:', error.message);
+        console.warn('⚠️ No se pudo leer web-login-registry.json:', error.message);
         return normalizeLoginAnalytics(null);
     }
 }
@@ -1722,7 +1722,7 @@ function writeLoginAnalyticsToFile(analytics) {
         );
         return true;
     } catch (error) {
-        console.warn('âš ï¸ No se pudo escribir web-login-registry.json:', error.message);
+        console.warn('⚠️ No se pudo escribir web-login-registry.json:', error.message);
         return false;
     }
 }
@@ -1840,7 +1840,7 @@ function scheduleUserAnalyticsGuildSync(user, oauthGuilds = []) {
     if (!user?.id || !Array.isArray(oauthGuilds)) return;
     setImmediate(() => {
         updateUserAnalyticsGuilds(user, oauthGuilds, { incrementLogin: false }).catch((error) => {
-            console.warn('âš ï¸ No se pudo actualizar servidores en analytics:', error.message);
+            console.warn('⚠️ No se pudo actualizar servidores en analytics:', error.message);
         });
     });
 }
@@ -1912,21 +1912,21 @@ async function resolveGuildMemberProfile(guild, userId) {
     if (cachedUser) {
         return {
             id,
-            tag: cachedUser.tag || cachedUser.username || `Â·Â·Â·${id.slice(-4)}`,
+            tag: cachedUser.tag || cachedUser.username || `···${id.slice(-4)}`,
             username: cachedUser.username || cachedUser.globalName || 'Usuario',
             avatar: cachedUser.displayAvatarURL?.({ dynamic: true, size: 128 }) || null
         };
     }
 
     if (!getBotClient()) {
-        return { id, tag: `Usuario Â·Â·Â·${id.slice(-4)}`, username: 'Usuario', avatar: null };
+        return { id, tag: `Usuario ···${id.slice(-4)}`, username: 'Usuario', avatar: null };
     }
 
     try {
         const member = await guild.members.fetch(id);
         return {
             id,
-            tag: member.user?.tag || member.displayName || member.user?.username || `Â·Â·Â·${id.slice(-4)}`,
+            tag: member.user?.tag || member.displayName || member.user?.username || `···${id.slice(-4)}`,
             username: member.user?.username || member.displayName || 'Usuario',
             avatar: typeof member.displayAvatarURL === 'function'
                 ? member.displayAvatarURL({ dynamic: true, size: 128 })
@@ -1937,12 +1937,12 @@ async function resolveGuildMemberProfile(guild, userId) {
             const user = await getBotClient().users.fetch(id);
             return {
                 id,
-                tag: user.tag || user.username || `Â·Â·Â·${id.slice(-4)}`,
+                tag: user.tag || user.username || `···${id.slice(-4)}`,
                 username: user.username || user.globalName || 'Usuario',
                 avatar: user.displayAvatarURL({ dynamic: true, size: 128 })
             };
         } catch {
-            return { id, tag: `Usuario Â·Â·Â·${id.slice(-4)}`, username: 'Usuario', avatar: null };
+            return { id, tag: `Usuario ···${id.slice(-4)}`, username: 'Usuario', avatar: null };
         }
     }
 }
@@ -2141,7 +2141,7 @@ function buildWeeklyTimeline(sinceDate, daily = {}) {
     return points;
 }
 
-// FunciÃ³n para inyectar el cliente del bot
+// Función para inyectar el cliente del bot
 function setBotClient(client) {
     mainBotClient = client;
     const twitchEventSub = require('../src/utils/twitch-eventsub');
@@ -2171,7 +2171,7 @@ function setBotClient(client) {
     communityWrappedScheduler.start(client);
 }
 
-// Rutas de autenticaciÃ³n
+// Rutas de autenticación
 app.get('/api/link/eyedbio', (req, res) => {
     if (!CLIENT_ID) {
         return res.status(500).json({ success: false, error: 'OAuth not configured' });
@@ -2209,15 +2209,15 @@ app.get('/api/link/eyedbio', (req, res) => {
                     scope: ['identify'],
                     state
                 });
-                console.log('ðŸ”— Eyed.bio link: redirigiendo a Discord OAuth...');
+                console.log('🔗 Eyed.bio link: redirigiendo a Discord OAuth...');
                 res.redirect(url);
             })
             .catch((sessionError) => {
-                console.error('âŒ Error guardando sesiÃ³n Eyed.bio link:', sessionError);
+                console.error('❌ Error guardando sesión Eyed.bio link:', sessionError);
                 res.status(500).json({ success: false, error: 'session_error' });
             });
     } catch (error) {
-        console.error('âŒ Error iniciando link Eyed.bio:', error);
+        console.error('❌ Error iniciando link Eyed.bio:', error);
         res.status(500).json({ success: false, error: 'link_start_failed' });
     }
 });
@@ -2226,10 +2226,10 @@ app.get('/auth/discord', (req, res) => {
     if (!CLIENT_ID) {
         return res.status(500).send(`
             <html>
-                <head><title>Error de ConfiguraciÃ³n</title></head>
+                <head><title>Error de Configuración</title></head>
                 <body style="font-family: Arial; padding: 2rem; background: #1a1a1a; color: white;">
-                    <h1>âŒ Error de ConfiguraciÃ³n</h1>
-                    <p>CLIENT_ID no estÃ¡ configurado en el archivo .env</p>
+                    <h1>❌ Error de Configuración</h1>
+                    <p>CLIENT_ID no está configurado en el archivo .env</p>
                     <p>Por favor, agrega <code>CLIENT_ID=tu_client_id</code> a tu archivo .env</p>
                     <p><a href="/" style="color: #FFA500;">Volver</a></p>
                 </body>
@@ -2238,7 +2238,7 @@ app.get('/auth/discord', (req, res) => {
     }
 
     try {
-        // Generar estado fresco y guardarlo; evita depender de regeneraciÃ³n de sesiÃ³n.
+        // Generar estado fresco y guardarlo; evita depender de regeneración de sesión.
         const state = crypto.randomBytes(24).toString('hex');
         req.session.oauthState = state;
         req.session.oauthStateIssuedAt = Date.now();
@@ -2252,22 +2252,22 @@ app.get('/auth/discord', (req, res) => {
                     scope: ['identify', 'guilds'],
                     state: state
                 });
-                console.log('ðŸ”— Redirigiendo a Discord OAuth2...');
+                console.log('🔗 Redirigiendo a Discord OAuth2...');
                 res.redirect(url);
             })
             .catch((sessionError) => {
-                console.error('âŒ Error guardando estado OAuth en sesiÃ³n:', sessionError);
+                console.error('❌ Error guardando estado OAuth en sesión:', sessionError);
                 res.redirect('/login?error=session_error');
             });
     } catch (error) {
-        console.error('âŒ Error generando URL de autorizaciÃ³n:', error);
+        console.error('❌ Error generando URL de autorización:', error);
         res.status(500).send(`
             <html>
                 <head><title>Error</title></head>
                 <body style="font-family: Arial; padding: 2rem; background: #1a1a1a; color: white;">
-                    <h1>âŒ Error</h1>
-                    <p>Error al generar URL de autorizaciÃ³n: ${error.message}</p>
-                    <p>Verifica que CLIENT_ID y CLIENT_SECRET estÃ©n correctamente configurados.</p>
+                    <h1>❌ Error</h1>
+                    <p>Error al generar URL de autorización: ${error.message}</p>
+                    <p>Verifica que CLIENT_ID y CLIENT_SECRET estén correctamente configurados.</p>
                     <p><a href="/" style="color: #FFA500;">Volver</a></p>
                 </body>
             </html>
@@ -2281,39 +2281,39 @@ app.get('/callback', async (req, res) => {
         
         // Si Discord devuelve un error
         if (error) {
-            console.error('âŒ Error de Discord OAuth2:', error);
+            console.error('❌ Error de Discord OAuth2:', error);
             return res.redirect('/login?error=discord_error');
         }
 
         if (!code) {
-            console.error('âŒ No se recibiÃ³ cÃ³digo de autorizaciÃ³n');
+            console.error('❌ No se recibió código de autorización');
             return res.redirect('/login?error=no_code');
         }
 
-        // Verificar que CLIENT_SECRET estÃ© configurado
+        // Verificar que CLIENT_SECRET esté configurado
         if (!CLIENT_SECRET) {
-            console.error('âŒ CLIENT_SECRET no estÃ¡ configurado en .env');
+            console.error('❌ CLIENT_SECRET no está configurado en .env');
             return res.redirect('/login?error=config_error');
         }
 
-        // Verificar estado (CSRF protection). Si la sesiÃ³n llegÃ³ tarde/rota, usa fallback temporal.
+        // Verificar estado (CSRF protection). Si la sesión llegó tarde/rota, usa fallback temporal.
         const sessionState = String(req.session.oauthState || '');
         const stateFromQuery = String(state || '');
         const stateMatchesSession = Boolean(stateFromQuery && sessionState && stateFromQuery === sessionState);
         const fallbackStateEntry = !stateMatchesSession ? consumeOauthStateFallback(stateFromQuery) : null;
 
         if (!stateMatchesSession && !fallbackStateEntry) {
-            console.error('âŒ Estado OAuth no coincide - posible ataque CSRF');
+            console.error('❌ Estado OAuth no coincide - posible ataque CSRF');
             return res.redirect('/login?error=auth_failed');
         }
         if (!stateMatchesSession && fallbackStateEntry) {
-            console.warn('âš ï¸ OAuth state validado por fallback temporal (sesiÃ³n no sincronizada a tiempo)');
+            console.warn('⚠️ OAuth state validado por fallback temporal (sesión no sincronizada a tiempo)');
         }
 
-        console.log('ðŸ” Intercambiando cÃ³digo por token...');
+        console.log('🔐 Intercambiando código por token...');
         console.log(`   Redirect URI: ${redirectUri}`);
-        console.log(`   Client ID: ${CLIENT_ID ? 'âœ… Configurado' : 'âŒ Faltante'}`);
-        console.log(`   Client Secret: ${CLIENT_SECRET ? 'âœ… Configurado' : 'âŒ Faltante'}`);
+        console.log(`   Client ID: ${CLIENT_ID ? '✅ Configurado' : '❌ Faltante'}`);
+        console.log(`   Client Secret: ${CLIENT_SECRET ? '✅ Configurado' : '❌ Faltante'}`);
 
         const pendingEyedBioLink = getActiveEyedBioLink(req.session);
         const isEyedBioOAuth = req.session.oauthFlow === 'eyedbio' || Boolean(pendingEyedBioLink);
@@ -2326,15 +2326,15 @@ app.get('/callback', async (req, res) => {
         }), 'oauth.tokenRequest timeout');
 
         if (!tokenData || !tokenData.access_token) {
-            console.error('âŒ No se recibiÃ³ token de acceso');
+            console.error('❌ No se recibió token de acceso');
             return res.redirect('/login?error=auth_failed');
         }
 
-        console.log('ðŸ‘¤ Obteniendo informaciÃ³n del usuario...');
+        console.log('👤 Obteniendo información del usuario...');
         const user = await withOauthTimeout(oauth.getUser(tokenData.access_token), 'oauth.getUser timeout');
 
         if (!user || !user.id) {
-            console.error('âŒ No se pudo obtener informaciÃ³n del usuario');
+            console.error('❌ No se pudo obtener información del usuario');
             return res.redirect('/login?error=auth_failed');
         }
 
@@ -2364,7 +2364,7 @@ app.get('/callback', async (req, res) => {
             try {
                 await saveSession(req);
             } catch (err) {
-                console.error('âŒ Error guardando sesiÃ³n tras link Eyed.bio:', err);
+                console.error('❌ Error guardando sesión tras link Eyed.bio:', err);
                 return res.redirect('/login?error=session_error');
             }
 
@@ -2373,7 +2373,7 @@ app.get('/callback', async (req, res) => {
             url.searchParams.set('discordUserId', discordUserId);
             url.searchParams.set('sig', sig);
 
-            console.log(`âœ… Eyed.bio link completado para usuario ${discordUserId}`);
+            console.log(`✅ Eyed.bio link completado para usuario ${discordUserId}`);
             return res.redirect(url.toString());
         }
 
@@ -2390,7 +2390,7 @@ app.get('/callback', async (req, res) => {
                     return res.redirect('/login?error=registration_closed');
                 }
             } catch (loginCheckError) {
-                console.warn('âš ï¸ No se pudo validar registro de login:', loginCheckError?.message || loginCheckError);
+                console.warn('⚠️ No se pudo validar registro de login:', loginCheckError?.message || loginCheckError);
             }
         }
 
@@ -2406,7 +2406,7 @@ app.get('/callback', async (req, res) => {
                 guilds = freshGuilds;
             }
         } catch (guildSyncError) {
-            console.warn('âš ï¸ No se pudieron cargar servidores en el login:', guildSyncError.message);
+            console.warn('⚠️ No se pudieron cargar servidores en el login:', guildSyncError.message);
         }
 
         req.session.user = user;
@@ -2420,7 +2420,7 @@ app.get('/callback', async (req, res) => {
         try {
             await saveSession(req);
         } catch (err) {
-            console.error('âŒ Error guardando sesiÃ³n:', err);
+            console.error('❌ Error guardando sesión:', err);
             return res.redirect('/login?error=session_error');
         }
 
@@ -2432,27 +2432,27 @@ app.get('/callback', async (req, res) => {
             });
         }
 
-        console.log(`âœ… Usuario autenticado: ${user.username}#${user.discriminator} (${user.id})`);
-        console.log(`   Servidores en sesiÃ³n: ${Array.isArray(guilds) ? guilds.length : 0}`);
+        console.log(`✅ Usuario autenticado: ${user.username}#${user.discriminator} (${user.id})`);
+        console.log(`   Servidores en sesión: ${Array.isArray(guilds) ? guilds.length : 0}`);
 
         setImmediate(() => {
             recordGlobalLoginEvent(user, Array.isArray(guilds) ? guilds : []).catch((error) => {
-                console.warn('âš ï¸ Analytics post-login:', error?.message || error);
+                console.warn('⚠️ Analytics post-login:', error?.message || error);
             });
         });
 
         return res.redirect('/');
     } catch (error) {
-        console.error('âŒ Error en callback:', error);
+        console.error('❌ Error en callback:', error);
         console.error('   Mensaje:', error.message);
         
-        // Manejar especÃ­ficamente el error 401
+        // Manejar específicamente el error 401
         if (error.message && error.message.includes('401')) {
-            console.error('âŒ Error 401: CLIENT_SECRET incorrecto o no coincide');
-            console.error('ðŸ’¡ Verifica:');
+            console.error('❌ Error 401: CLIENT_SECRET incorrecto o no coincide');
+            console.error('💡 Verifica:');
             console.error('   1. CLIENT_SECRET en .env coincide con Discord Developer Portal');
             console.error('   2. Redirect URI coincide exactamente: ' + redirectUri);
-            console.error('   3. La aplicaciÃ³n OAuth2 estÃ¡ habilitada en Discord');
+            console.error('   3. La aplicación OAuth2 está habilitada en Discord');
             return res.redirect('/login?error=invalid_secret');
         }
 
@@ -2508,7 +2508,7 @@ background:radial-gradient(circle at top,${color}33,transparent 45%),#0a0a0b;col
 a.btn{display:inline-block;margin-top:1.25rem;padding:.85rem 1.4rem;border-radius:999px;background:${color};color:#111;font-weight:700;text-decoration:none}
 p{opacity:.8;line-height:1.5}
 </style></head><body><div class="card">${logo}<h1 style="margin:0 0 .5rem;font-size:1.6rem">${name}</h1>
-<p>EntrÃ¡ al panel de mÃ³dulos de tu bot.</p>
+<p>Entrá al panel de módulos de tu bot.</p>
 <a class="btn" href="${authPath}">Activar / entrar al panel</a>${error}</div></body></html>`;
 }
 
@@ -2559,7 +2559,7 @@ app.get('/t/:slug/auth', (req, res) => {
                 res.redirect(url);
             })
             .catch((sessionError) => {
-                console.error('âŒ Error guardando OAuth tenant:', sessionError);
+                console.error('❌ Error guardando OAuth tenant:', sessionError);
                 res.redirect(`/t/${encodeURIComponent(record.slug)}?error=session`);
             });
     } catch (error) {
@@ -2612,7 +2612,7 @@ app.get('/t/:slug/callback', async (req, res) => {
             );
             if (Array.isArray(freshGuilds)) guilds = freshGuilds;
         } catch (guildSyncError) {
-            console.warn('âš ï¸ Tenant guilds sync:', guildSyncError.message);
+            console.warn('⚠️ Tenant guilds sync:', guildSyncError.message);
         }
 
         req.session.user = user;
@@ -2638,10 +2638,10 @@ app.get('/t/:slug/callback', async (req, res) => {
             });
         }
 
-        console.log(`âœ… Tenant login: ${user.username} â†’ bot ${record.slug} (${record.id})`);
+        console.log(`✅ Tenant login: ${user.username} → bot ${record.slug} (${record.id})`);
         return res.redirect('/dashboard');
     } catch (error) {
-        console.error('âŒ Error en callback tenant:', error);
+        console.error('❌ Error en callback tenant:', error);
         return fail('auth_failed');
     }
 });
@@ -2690,10 +2690,10 @@ app.get('/logout', (req, res) => {
     });
 });
 
-// Middleware para verificar autenticaciÃ³n
+// Middleware para verificar autenticación
 function requireAuth(req, res, next) {
     if (!req.session || !req.session.user) {
-        console.log('âš ï¸ Intento de acceso sin autenticaciÃ³n a:', req.path);
+        console.log('⚠️ Intento de acceso sin autenticación a:', req.path);
         if (req.path.startsWith('/api/')) {
             return res.status(401).json({ error: 'No autenticado', redirect: '/login' });
         }
@@ -2794,7 +2794,7 @@ async function syncSessionGuilds(req, options = {}) {
 
         return freshGuilds;
     } catch (error) {
-        console.warn('âš ï¸ No se pudo sincronizar la lista de servidores del usuario:', error.message);
+        console.warn('⚠️ No se pudo sincronizar la lista de servidores del usuario:', error.message);
         return currentGuilds;
     }
 }
@@ -2929,7 +2929,7 @@ function requireWebModuleEnabled(req, res, next) {
     const moduleKey = webPanelConfigStore.resolveModuleFromRequestPath(req.originalUrl || req.url || '');
     if (moduleKey && !webPanelConfigStore.isModuleEnabled(moduleKey)) {
         return res.status(403).json({
-            error: 'MÃ³dulo desactivado por el administrador',
+            error: 'Módulo desactivado por el administrador',
             code: 'module_disabled',
             module: moduleKey
         });
@@ -2974,7 +2974,7 @@ async function resolvePanelGuildsForUser(req, options = {}) {
                 'panel guilds sync timeout'
             );
         } catch (syncError) {
-            console.warn('âš ï¸ SincronizaciÃ³n de guilds incompleta:', syncError.message);
+            console.warn('⚠️ Sincronización de guilds incompleta:', syncError.message);
             sessionGuilds = Array.isArray(req.session?.guilds) ? req.session.guilds : sessionGuilds;
         }
     }
@@ -3043,7 +3043,7 @@ app.get('/api/panel/bootstrap', requireAuth, async (req, res) => {
             }))
         });
     } catch (error) {
-        console.error('âŒ Error en /api/panel/bootstrap:', error);
+        console.error('❌ Error en /api/panel/bootstrap:', error);
         res.status(500).json({ error: 'No se pudo iniciar el panel' });
     }
 });
@@ -3095,12 +3095,12 @@ app.get('/api/panel/dashboard-summary', requireAuth, async (req, res) => {
         res.setHeader('Cache-Control', 'no-store');
         res.json({ guilds: summaries, generatedAt: new Date().toISOString() });
     } catch (error) {
-        console.error('âŒ Error en /api/panel/dashboard-summary:', error);
+        console.error('❌ Error en /api/panel/dashboard-summary:', error);
         res.status(500).json({ error: 'No se pudo cargar el resumen del dashboard' });
     }
 });
 
-/** Webhook pÃºblico de comprobantes (API externa). Auth solo por secreto, sin sesiÃ³n panel. */
+/** Webhook público de comprobantes (API externa). Auth solo por secreto, sin sesión panel. */
 app.post('/api/payment-receipt/webhook/:guildId', async (req, res) => {
     try {
         const { guildId } = req.params;
@@ -3109,7 +3109,7 @@ app.post('/api/payment-receipt/webhook/:guildId', async (req, res) => {
         const cfg = await paymentReceiptStore.getConfig(guildId);
         if (!cfg.enabled) return res.status(403).json({ error: 'Notificaciones de pago desactivadas' });
         if (!paymentReceiptService.verifyWebhookSecret(cfg, req)) {
-            return res.status(401).json({ error: 'Secreto de webhook invÃ¡lido' });
+            return res.status(401).json({ error: 'Secreto de webhook inválido' });
         }
 
         const result = await paymentReceiptService.sendPaymentNotification(getBotClient(), guildId, req.body || {}, {
@@ -3133,7 +3133,7 @@ app.post('/api/payment-receipt/webhook/:guildId', async (req, res) => {
     }
 });
 
-// ProtecciÃ³n global para endpoints por servidor.
+// Protección global para endpoints por servidor.
 app.use('/api/guild/:guildId', requireAuth, requireGuildManagementAccess, requireWebModuleEnabled);
 
 app.get('/api/billing/status', requireAuth, async (req, res) => {
@@ -3148,7 +3148,7 @@ app.get('/api/billing/status', requireAuth, async (req, res) => {
         });
         return res.json(billing);
     } catch (error) {
-        console.error('Error consultando estado de facturaciÃ³n:', error);
+        console.error('Error consultando estado de facturación:', error);
         return res.status(500).json({ error: 'No se pudo obtener estado premium' });
     }
 });
@@ -3204,17 +3204,34 @@ app.get('/api/owner/voice-monitor/guilds/:guildId/channels', requireOwner, async
         if (!guild) guild = await client.guilds.fetch(guildId).catch(() => null);
         if (!guild) return res.status(404).json({ error: 'Servidor no encontrado.' });
         await guild.channels.fetch().catch(() => null);
+        const botVoiceChannelId = String(guild.members.me?.voice?.channelId || '').trim();
+        let ttsActive = false;
+        try {
+            const tts = require('../src/utils/tts-voice-manager');
+            ttsActive = Boolean(tts.hasGuildSession?.(guildId));
+        } catch {
+            ttsActive = false;
+        }
         const channels = [...guild.channels.cache.values()]
             .filter((channel) => channel.type === ChannelType.GuildVoice || channel.type === ChannelType.GuildStageVoice)
-            .map((channel) => ({
-                id: channel.id,
-                name: channel.name,
-                type: channel.type === ChannelType.GuildStageVoice ? 'stage' : 'voice',
-                userLimit: channel.userLimit || 0,
-                members: channel.members?.size || 0
-            }))
+            .map((channel) => {
+                const humans = [...(channel.members?.values?.() || [])].filter((m) => !m.user?.bot).length;
+                return {
+                    id: channel.id,
+                    name: channel.name,
+                    type: channel.type === ChannelType.GuildStageVoice ? 'stage' : 'voice',
+                    userLimit: channel.userLimit || 0,
+                    members: humans,
+                    botConnected: botVoiceChannelId === String(channel.id),
+                    ttsSession: ttsActive && botVoiceChannelId === String(channel.id)
+                };
+            })
             .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
-        return res.json({ channels });
+        return res.json({
+            channels,
+            botVoiceChannelId: botVoiceChannelId || null,
+            ttsActive
+        });
     } catch (error) {
         console.error('Error listando canales del monitor de voz:', error);
         return res.status(500).json({ error: 'No se pudieron cargar los canales.' });
@@ -3231,7 +3248,8 @@ app.post('/api/owner/voice-monitor/start', requireOwner, async (req, res) => {
         const channelId = String(req.body?.channelId || '').trim();
         const consented = req.body?.consented === true;
         const status = voiceMonitor.getStatus();
-        if (status.active && status.guildId === guildId && status.channelId === channelId) {
+        // Misma guild (p. ej. canal TTS ya enganchado): reutiliza sin reiniciar.
+        if (status.active && status.guildId === guildId) {
             return res.json(status);
         }
         const next = await voiceMonitor.start(client, { guildId, channelId, consented });
@@ -3283,7 +3301,7 @@ app.get('/api/billing/plan', requireAuth, async (req, res) => {
     try {
         return res.json(buildBillingPlanPayload());
     } catch (error) {
-        console.error('Error consultando plan de facturaciÃ³n:', error);
+        console.error('Error consultando plan de facturación:', error);
         return res.status(500).json({ error: 'No se pudo obtener el plan' });
     }
 });
@@ -3321,13 +3339,13 @@ app.post('/api/billing/checkout-session', requireAuth, async (req, res) => {
     }
 
     if (!webPanelConfigStore.isBillingEnabled()) {
-        return res.status(503).json({ error: 'Los pagos estÃ¡n desactivados temporalmente' });
+        return res.status(503).json({ error: 'Los pagos están desactivados temporalmente' });
     }
 
     try {
         const origin = resolveWebOrigin(req);
         if (!origin) {
-            return res.status(500).json({ error: 'No se pudo resolver el origen pÃºblico de la web' });
+            return res.status(500).json({ error: 'No se pudo resolver el origen público de la web' });
         }
 
         if (provider === 'webpay') {
@@ -3358,13 +3376,13 @@ app.post('/api/billing/checkout-session', requireAuth, async (req, res) => {
         const session = await mercadoPagoRequest('post', '/preapproval', payload);
 
         if (!session?.init_point) {
-            return res.status(500).json({ error: 'Mercado Pago no devolviÃ³ URL de checkout' });
+            return res.status(500).json({ error: 'Mercado Pago no devolvió URL de checkout' });
         }
 
         return res.json({ url: session.init_point, provider: 'mercadopago' });
     } catch (error) {
-        console.error('Error creando sesiÃ³n de pago:', error?.response?.data || error?.payload || error?.message || error);
-        return res.status(500).json({ error: 'No se pudo crear la sesiÃ³n de pago' });
+        console.error('Error creando sesión de pago:', error?.response?.data || error?.payload || error?.message || error);
+        return res.status(500).json({ error: 'No se pudo crear la sesión de pago' });
     }
 });
 
@@ -3395,7 +3413,7 @@ app.post('/api/billing/portal', requireAuth, async (req, res) => {
         }
 
         if (!subscriptionId) {
-            return res.status(400).json({ error: 'No existe una suscripciÃ³n activa para este usuario' });
+            return res.status(400).json({ error: 'No existe una suscripción activa para este usuario' });
         }
 
         const updated = await mercadoPagoRequest('put', `/preapproval/${encodeURIComponent(subscriptionId)}`, {
@@ -3406,11 +3424,11 @@ app.post('/api/billing/portal', requireAuth, async (req, res) => {
         return res.json({
             ok: true,
             action: 'cancelled',
-            message: 'SuscripciÃ³n cancelada en Mercado Pago'
+            message: 'Suscripción cancelada en Mercado Pago'
         });
     } catch (error) {
-        console.error('Error gestionando suscripciÃ³n:', error?.response?.data || error?.message || error);
-        return res.status(500).json({ error: 'No se pudo gestionar la suscripciÃ³n' });
+        console.error('Error gestionando suscripción:', error?.response?.data || error?.message || error);
+        return res.status(500).json({ error: 'No se pudo gestionar la suscripción' });
     }
 });
 
@@ -3471,7 +3489,7 @@ app.get('/api/showcase/gif/:action', async (req, res) => {
         res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
         return res.send(Buffer.from(gifRes.data));
     } catch (error) {
-        console.error(`âŒ Error en /api/showcase/gif/${action}:`, error?.message || error);
+        console.error(`❌ Error en /api/showcase/gif/${action}:`, error?.message || error);
         return res.status(502).send('GIF unavailable');
     }
 });
@@ -3487,7 +3505,7 @@ app.get('/api/about-overview', (req, res) => {
         botName,
         totalServers,
         totalCommands,
-        purpose: 'Ayudar a gestionar comunidades de Discord con herramientas de organizaciÃ³n, moderaciÃ³n y participaciÃ³n.',
+        purpose: 'Ayudar a gestionar comunidades de Discord con herramientas de organización, moderación y participación.',
         ping,
         uptime: Number.isFinite(Number(getBotClient()?.uptime)) ? Number(getBotClient().uptime) : null
     });
@@ -3500,8 +3518,8 @@ app.get('/api/admin/web-config', requireOwner, async (req, res) => {
             billingProvider: resolveBillingProvider()
         }));
     } catch (error) {
-        console.error('Error leyendo configuraciÃ³n web:', error);
-        return res.status(500).json({ error: 'No se pudo leer la configuraciÃ³n web' });
+        console.error('Error leyendo configuración web:', error);
+        return res.status(500).json({ error: 'No se pudo leer la configuración web' });
     }
 });
 
@@ -3520,8 +3538,8 @@ app.put('/api/admin/web-config', requireOwner, async (req, res) => {
             billingProvider: resolveBillingProvider()
         }));
     } catch (error) {
-        console.error('Error guardando configuraciÃ³n web:', error);
-        return res.status(500).json({ error: 'No se pudo guardar la configuraciÃ³n web' });
+        console.error('Error guardando configuración web:', error);
+        return res.status(500).json({ error: 'No se pudo guardar la configuración web' });
     }
 });
 
@@ -3778,7 +3796,7 @@ app.post('/api/admin/bots/:botId/profile', requireOwner, async (req, res) => {
 app.post('/api/admin/bots/:botId/avatar', requireOwner, handleOwnerBotAvatarUpload, async (req, res) => {
     try {
         if (!req.file?.buffer?.length) {
-            return res.status(400).json({ error: 'No se recibiÃ³ ninguna imagen' });
+            return res.status(400).json({ error: 'No se recibió ninguna imagen' });
         }
         const bot = await ownerBotManager.updateBotAvatar(
             String(req.params.botId || ''),
@@ -3795,7 +3813,7 @@ app.post('/api/admin/bots/:botId/avatar', requireOwner, handleOwnerBotAvatarUplo
 app.post('/api/admin/bots/:botId/banner', requireOwner, handleOwnerBotBannerUpload, async (req, res) => {
     try {
         if (!req.file?.buffer?.length) {
-            return res.status(400).json({ error: 'No se recibiÃ³ ninguna imagen' });
+            return res.status(400).json({ error: 'No se recibió ninguna imagen' });
         }
         const bot = await ownerBotManager.updateBotBanner(
             String(req.params.botId || ''),
@@ -4007,7 +4025,7 @@ app.get('/api/guilds', requireAuth, async (req, res) => {
         res.setHeader('Cache-Control', 'no-store');
         res.json(botGuilds);
     } catch (error) {
-        console.error('âŒ Error obteniendo servidores:', error);
+        console.error('❌ Error obteniendo servidores:', error);
         res.status(500).json({ error: 'Error al obtener servidores' });
     }
 });
@@ -4086,8 +4104,8 @@ function buildDefaultGreetingConfig(mode, fallbackChannel = '') {
         enabled: Boolean(fallbackChannel),
         channelId: fallbackChannel || '',
         mentionUser: false,
-        title: 'Â¡Bienvenido!',
-        message: 'Â¡Hola {user}! Bienvenido a **{server}**. Eres el miembro #{memberCount}.',
+        title: '¡Bienvenido!',
+        message: '¡Hola {user}! Bienvenido a **{server}**. Eres el miembro #{memberCount}.',
         color: '7c4dff',
         footer: 'EyedBot Welcome System',
         imageUrl: '',
@@ -4122,7 +4140,7 @@ function coerceWelcomeStyleForPanel(config) {
 function normalizeGreetingConfigInput(body = {}, mode, userId, existing = null) {
     const fallback = mode === 'goodbye'
         ? { title: 'Hasta pronto', message: '{username} ha salido de **{server}**.' }
-        : { title: 'Â¡Bienvenido!', message: 'Â¡Hola {user}! Bienvenido a **{server}**.' };
+        : { title: '¡Bienvenido!', message: '¡Hola {user}! Bienvenido a **{server}**.' };
 
     const rawImage = String(body.imageUrl ?? '').trim();
     let imageUrl = canonicalWelcomeMediaUrl(body.imageUrl);
@@ -4173,8 +4191,8 @@ function normalizeGreetingConfigInput(body = {}, mode, userId, existing = null) 
     return base;
 }
 
-function normalizeVerifyEmojiInput(rawEmoji = 'âœ…') {
-    const raw = String(rawEmoji || 'âœ…').trim();
+function normalizeVerifyEmojiInput(rawEmoji = '✅') {
+    const raw = String(rawEmoji || '✅').trim();
     const custom = raw.match(/^<a?:\w+:(\d+)>$/);
     if (custom?.[1]) {
         return { reactValue: custom[1], stored: custom[1], display: raw };
@@ -4186,7 +4204,7 @@ async function buildVerifyEmbedFromConfig(cfg, guild) {
     const embed = new EmbedBuilder()
         .setColor((cfg.color || '7c4dff').replace('#', ''))
         .setTitle(applyGuildEmbedText(cfg.title || 'Verify', { guild }))
-        .setDescription(applyGuildEmbedText(cfg.message || 'Â¡Reacciona para verificarte!', { guild }));
+        .setDescription(applyGuildEmbedText(cfg.message || '¡Reacciona para verificarte!', { guild }));
     if (cfg.footer) embed.setFooter({ text: applyGuildEmbedText(cfg.footer, { guild }) });
     const files = [];
     if (cfg.imageUrl) {
@@ -4221,7 +4239,7 @@ async function buildTicketPanelPayload(guildId, cfg, guild) {
 }
 
 async function syncVerifyPanelReaction(message, cfg) {
-    const emojiData = normalizeVerifyEmojiInput(cfg.emoji || 'âœ…');
+    const emojiData = normalizeVerifyEmojiInput(cfg.emoji || '✅');
     const botId = message.client.user.id;
     const targetId = emojiData.reactValue;
 
@@ -4274,7 +4292,7 @@ async function refreshVerifyPanelMessage(guildId, updatedByUserId) {
 
     const channel = guild.channels.cache.get(cfg.channelId) || await guild.channels.fetch(cfg.channelId).catch(() => null);
     if (!channel || !channel.isTextBased()) {
-        const e = new Error('Canal de verificaciÃ³n no encontrado o no es de texto');
+        const e = new Error('Canal de verificación no encontrado o no es de texto');
         e.statusCode = 404;
         throw e;
     }
@@ -4298,7 +4316,7 @@ async function refreshVerifyPanelMessage(guildId, updatedByUserId) {
         throw e;
     }
     if (!channel.permissionsFor(me)?.has(['SendMessages', 'EmbedLinks', 'AddReactions'])) {
-        const e = new Error('Faltan permisos: Enviar mensajes, Insertar enlaces o AÃ±adir reacciones');
+        const e = new Error('Faltan permisos: Enviar mensajes, Insertar enlaces o Añadir reacciones');
         e.statusCode = 403;
         throw e;
     }
@@ -4314,7 +4332,7 @@ async function refreshVerifyPanelMessage(guildId, updatedByUserId) {
         await syncVerifyPanelReaction(message, cfg);
     }
 
-    const emojiData = normalizeVerifyEmojiInput(cfg.emoji || 'âœ…');
+    const emojiData = normalizeVerifyEmojiInput(cfg.emoji || '✅');
     const updatedCfg = {
         ...cfg,
         emoji: emojiData.stored,
@@ -4341,7 +4359,7 @@ async function refreshTicketPanelMessage(guildId, updatedByUserId) {
 
     const cfg = await ticketStore.getTicketConfig(guildId);
     if (!cfg?.messageId || !cfg?.panelChannelId) {
-        const e = new Error('No hay panel publicado para actualizar. Usa Â«Publicar panelÂ» primero.');
+        const e = new Error('No hay panel publicado para actualizar. Usa «Publicar panel» primero.');
         e.statusCode = 400;
         throw e;
     }
@@ -4414,9 +4432,9 @@ app.get('/api/guild/:guildId/verify-config', requireAuth, async (req, res) => {
                 channelId: '',
                 roleId: '',
                 newMemberRoleId: '',
-                emoji: 'âœ…',
+                emoji: '✅',
                 title: 'Verify',
-                message: 'Â¡Reacciona a este mensaje para ver los demÃ¡s canales!',
+                message: '¡Reacciona a este mensaje para ver los demás canales!',
                 color: '7c4dff',
                 footer: '',
                 imageUrl: '',
@@ -4443,7 +4461,7 @@ app.get('/api/guild/:guildId/verify-config', requireAuth, async (req, res) => {
         return res.json(sanitized);
     } catch (error) {
         console.error('Error obteniendo verify config:', error);
-        res.status(500).json({ error: 'Error al obtener configuraciÃ³n de verificaciÃ³n' });
+        res.status(500).json({ error: 'Error al obtener configuración de verificación' });
     }
 });
 
@@ -4478,13 +4496,13 @@ app.post('/api/guild/:guildId/verify-config', requireAuth, async (req, res) => {
             channelId: String(body.channelId || existing.channelId || '').trim(),
             roleId: String(body.roleId || existing.roleId || '').trim(),
             newMemberRoleId: String(body.newMemberRoleId || existing.newMemberRoleId || '').trim(),
-            emoji: String(body.emoji || existing.emoji || 'âœ…').trim().slice(0, 80),
+            emoji: String(body.emoji || existing.emoji || '✅').trim().slice(0, 80),
             title: String(body.title || existing.title || 'Verify').slice(0, 256),
             message: String(
                 body.message
                 || body.description
                 || existing.message
-                || 'Â¡Reacciona a este mensaje para ver los demÃ¡s canales!'
+                || '¡Reacciona a este mensaje para ver los demás canales!'
             ).slice(0, 2000),
             color: String(body.color || existing.color || '7c4dff').replace('#', '').slice(0, 6),
             footer: String(body.footer ?? existing.footer ?? '').slice(0, 300),
@@ -4510,7 +4528,7 @@ app.post('/api/guild/:guildId/verify-config', requireAuth, async (req, res) => {
         res.json({ success: true, config: sanitizeVerifyConfigForPanel(config) });
     } catch (error) {
         console.error('Error guardando verify config:', error);
-        res.status(500).json({ error: 'Error al guardar configuraciÃ³n de verificaciÃ³n' });
+        res.status(500).json({ error: 'Error al guardar configuración de verificación' });
     }
 });
 
@@ -4573,7 +4591,7 @@ app.post('/api/guild/:guildId/verify-sync-permissions', requireAuth, async (req,
             config: sanitizeVerifyConfigForPanel(updatedCfg)
         });
     } catch (error) {
-        console.error('Error sincronizando permisos de verificaciÃ³n:', error);
+        console.error('Error sincronizando permisos de verificación:', error);
         res.status(500).json({ error: 'Error al sincronizar permisos del rol sin verificar' });
     }
 });
@@ -4595,11 +4613,11 @@ app.post('/api/guild/:guildId/verify-publish', requireAuth, async (req, res) => 
 
         const channel = guild.channels.cache.get(cfg.channelId) || await guild.channels.fetch(cfg.channelId).catch(() => null);
         if (!channel || !channel.isTextBased()) {
-            return res.status(404).json({ error: 'Canal de verificaciÃ³n no encontrado o no es de texto' });
+            return res.status(404).json({ error: 'Canal de verificación no encontrado o no es de texto' });
         }
 
         const role = guild.roles.cache.get(cfg.roleId) || await guild.roles.fetch(cfg.roleId).catch(() => null);
-        if (!role) return res.status(404).json({ error: 'Rol de verificaciÃ³n no encontrado' });
+        if (!role) return res.status(404).json({ error: 'Rol de verificación no encontrado' });
         const newMemberRoleId = String(cfg.newMemberRoleId || '').trim();
         const newMemberRole = newMemberRoleId && newMemberRoleId !== role.id
             ? guild.roles.cache.get(newMemberRoleId) || await guild.roles.fetch(newMemberRoleId).catch(() => null)
@@ -4612,14 +4630,14 @@ app.post('/api/guild/:guildId/verify-publish', requireAuth, async (req, res) => 
         if (!me) return res.status(500).json({ error: 'No pude obtener los permisos del bot en el servidor' });
 
         if (!channel.permissionsFor(me)?.has(['SendMessages', 'EmbedLinks', 'AddReactions'])) {
-            return res.status(403).json({ error: 'Faltan permisos: Enviar mensajes, Insertar enlaces o AÃ±adir reacciones' });
+            return res.status(403).json({ error: 'Faltan permisos: Enviar mensajes, Insertar enlaces o Añadir reacciones' });
         }
 
         if (!me.permissions.has('ManageRoles') || me.roles.highest.position <= role.position) {
-            return res.status(403).json({ error: 'El bot no puede administrar ese rol (revisa jerarquÃ­a y permiso Gestionar roles)' });
+            return res.status(403).json({ error: 'El bot no puede administrar ese rol (revisa jerarquía y permiso Gestionar roles)' });
         }
         if (newMemberRole && (!me.permissions.has('ManageRoles') || me.roles.highest.position <= newMemberRole.position)) {
-            return res.status(403).json({ error: 'El bot no puede administrar el rol inicial de nuevo miembro (revisa jerarquÃ­a y permiso Gestionar roles)' });
+            return res.status(403).json({ error: 'El bot no puede administrar el rol inicial de nuevo miembro (revisa jerarquía y permiso Gestionar roles)' });
         }
 
         const { embed, files, components } = await buildVerifyPanelPayload(guildId, cfg, guild);
@@ -4630,7 +4648,7 @@ app.post('/api/guild/:guildId/verify-publish', requireAuth, async (req, res) => 
             components: components.length ? components : []
         });
 
-        const emojiData = normalizeVerifyEmojiInput(cfg.emoji || 'âœ…');
+        const emojiData = normalizeVerifyEmojiInput(cfg.emoji || '✅');
         if (usesReactionVerification(cfg)) {
             await posted.react(emojiData.reactValue).catch(() => null);
         }
@@ -4651,7 +4669,7 @@ app.post('/api/guild/:guildId/verify-publish', requireAuth, async (req, res) => 
         res.json({ success: true, config: updatedCfg, messageId: posted.id, channelId: channel.id });
     } catch (error) {
         console.error('Error publicando verify embed:', error);
-        res.status(500).json({ error: 'Error al publicar el embed de verificaciÃ³n' });
+        res.status(500).json({ error: 'Error al publicar el embed de verificación' });
     }
 });
 
@@ -4667,7 +4685,7 @@ app.post('/api/guild/:guildId/verify-embed-update', requireAuth, async (req, res
         console.error('Error actualizando verify embed:', error);
         const code = Number(error.statusCode);
         const status = code >= 400 && code < 600 ? code : 500;
-        res.status(status).json({ error: error.message || 'Error al actualizar el embed de verificaciÃ³n' });
+        res.status(status).json({ error: error.message || 'Error al actualizar el embed de verificación' });
     }
 });
 
@@ -4681,7 +4699,7 @@ app.get('/api/guild/:guildId/events-giveaways-config', requireAuth, async (req, 
         res.json(config);
     } catch (error) {
         console.error('Error obteniendo events-giveaways config:', error);
-        res.status(500).json({ error: 'Error al obtener configuraciÃ³n de eventos y sorteos' });
+        res.status(500).json({ error: 'Error al obtener configuración de eventos y sorteos' });
     }
 });
 
@@ -4701,7 +4719,7 @@ app.post('/api/guild/:guildId/events-giveaways-config', requireAuth, async (req,
         res.json({ success: true, config });
     } catch (error) {
         console.error('Error guardando events-giveaways config:', error);
-        res.status(500).json({ error: 'Error al guardar configuraciÃ³n de eventos y sorteos' });
+        res.status(500).json({ error: 'Error al guardar configuración de eventos y sorteos' });
     }
 });
 
@@ -4813,7 +4831,7 @@ app.post('/api/guild/:guildId/server-events/create', requireAuth, async (req, re
         const startAtRaw = String(body.startAt || '').trim();
         const startMs = Date.parse(startAtRaw);
         if (!startAtRaw || !Number.isFinite(startMs)) {
-            return res.status(400).json({ error: 'Fecha de inicio invÃ¡lida' });
+            return res.status(400).json({ error: 'Fecha de inicio inválida' });
         }
 
         let eventRow = await eventsGiveawaysStore.saveServerEvent(guildId, {
@@ -5170,7 +5188,7 @@ app.post('/api/guild/:guildId/ticket-image', requireAuth, requirePremium, upload
         if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
 
         const file = req.file;
-        if (!file?.buffer) return res.status(400).json({ error: 'No se recibiÃ³ ninguna imagen' });
+        if (!file?.buffer) return res.status(400).json({ error: 'No se recibió ninguna imagen' });
         if (!String(file.mimetype || '').startsWith('image/')) {
             return res.status(400).json({ error: 'El archivo debe ser una imagen' });
         }
@@ -5715,7 +5733,7 @@ app.get('/api/guild/:guildId/tickets/report/:reportId/download', requireAuth, re
 
         const transcript = typeof report.transcriptText === 'string' && report.transcriptText
             ? report.transcriptText
-            : `Comprobante ${report.reportId}\nSin transcripciÃ³n almacenada.`;
+            : `Comprobante ${report.reportId}\nSin transcripción almacenada.`;
 
         const safeName = String(report.transcriptFileName || `comprobante-${report.reportId}.txt`)
             .replace(/[^a-zA-Z0-9._-]+/g, '_');
@@ -5970,7 +5988,7 @@ function normalizeStreamAlertConfigInput(body = {}, current = null, userId = 'un
         enabled: body.enabled === true,
         channelId: String(body.channelId ?? base.channelId ?? '').trim(),
         mentionText: String(body.mentionText ?? base.mentionText ?? '').slice(0, 300),
-        titleTemplate: String(body.titleTemplate ?? base.titleTemplate ?? 'ðŸ”´ {platform}: {name} en directo').slice(0, 200),
+        titleTemplate: String(body.titleTemplate ?? base.titleTemplate ?? '🔴 {platform}: {name} en directo').slice(0, 200),
         descriptionTemplate: String(body.descriptionTemplate ?? base.descriptionTemplate ?? '{title}\n{url}').slice(0, 1500),
         color: String(body.color ?? base.color ?? '7c4dff').replace('#', '').slice(0, 6) || '7c4dff',
         footerText: String(body.footerText ?? base.footerText ?? 'EyedBot Stream Alerts').slice(0, 200),
@@ -6017,7 +6035,7 @@ app.get('/api/guild/:guildId/anti-raid-config', requireAuth, requirePremium, asy
         res.json(config || antiRaidStore.defaultConfig());
     } catch (error) {
         console.error('Error obteniendo anti-raid config:', error);
-        res.status(500).json({ error: 'Error al obtener configuraciÃ³n anti-raid' });
+        res.status(500).json({ error: 'Error al obtener configuración anti-raid' });
     }
 });
 
@@ -6034,7 +6052,7 @@ app.post('/api/guild/:guildId/anti-raid-config', requireAuth, requirePremium, as
         res.json({ success: true, config });
     } catch (error) {
         console.error('Error guardando anti-raid config:', error);
-        res.status(500).json({ error: 'Error al guardar configuraciÃ³n anti-raid' });
+        res.status(500).json({ error: 'Error al guardar configuración anti-raid' });
     }
 });
 
@@ -6048,7 +6066,7 @@ app.get('/api/guild/:guildId/temp-voice-config', requireAuth, async (req, res) =
         res.json(config || tempVoiceStore.defaultConfig());
     } catch (error) {
         console.error('Error obteniendo temp voice config:', error);
-        res.status(500).json({ error: 'Error al obtener configuraciÃ³n de voz temporal' });
+        res.status(500).json({ error: 'Error al obtener configuración de voz temporal' });
     }
 });
 
@@ -6069,7 +6087,7 @@ app.post('/api/guild/:guildId/temp-voice-config', requireAuth, async (req, res) 
         res.json({ success: true, config });
     } catch (error) {
         console.error('Error guardando temp voice config:', error);
-        res.status(500).json({ error: 'Error al guardar configuraciÃ³n de voz temporal' });
+        res.status(500).json({ error: 'Error al guardar configuración de voz temporal' });
     }
 });
 
@@ -6088,7 +6106,7 @@ app.get('/api/guild/:guildId/twitch-live-preview', requireAuth, async (req, res)
         }
 
         if (!login) {
-            return res.status(400).json({ error: 'Indica el canal de Twitch (login o URL twitch.tv/â€¦)' });
+            return res.status(400).json({ error: 'Indica el canal de Twitch (login o URL twitch.tv/…)' });
         }
 
         const staticFallback = `https://static-cdn.jtvnw.net/previews-ttv/live_user_${login}-1280x720.jpg`;
@@ -6146,7 +6164,7 @@ app.get('/api/guild/:guildId/stream-alert-config', requireAuth, async (req, res)
         });
     } catch (error) {
         console.error('Error obteniendo stream alert config:', error);
-        res.status(500).json({ error: 'Error al obtener configuraciÃ³n de stream alerts' });
+        res.status(500).json({ error: 'Error al obtener configuración de stream alerts' });
     }
 });
 
@@ -6173,7 +6191,7 @@ app.post('/api/guild/:guildId/stream-alert-config', requireAuth, async (req, res
         });
     } catch (error) {
         console.error('Error guardando stream alert config:', error);
-        res.status(500).json({ error: 'Error al guardar configuraciÃ³n de stream alerts' });
+        res.status(500).json({ error: 'Error al guardar configuración de stream alerts' });
     }
 });
 
@@ -6193,7 +6211,7 @@ app.post('/api/guild/:guildId/stream-alert-test', requireAuth, async (req, res) 
         const channel = guild.channels.cache.get(config.channelId)
             || await guild.channels.fetch(config.channelId).catch(() => null);
         if (!channel || !channel.isTextBased()) {
-            return res.status(400).json({ error: 'Canal de notificaciones no vÃ¡lido' });
+            return res.status(400).json({ error: 'Canal de notificaciones no válido' });
         }
 
         const firstSource = Array.isArray(config.sources) && config.sources.length > 0
@@ -6225,7 +6243,7 @@ app.post('/api/guild/:guildId/stream-alert-test', requireAuth, async (req, res) 
                 itemId: 'web-test-preview',
                 title: live?.title || mockItem.title,
                 description: live
-                    ? `En vivo en Twitch (${live.gameName || 'Sin categorÃ­a'})${live.viewerCount ? ` Â· ~${live.viewerCount} espectadores` : ''}`
+                    ? `En vivo en Twitch (${live.gameName || 'Sin categoría'})${live.viewerCount ? ` · ~${live.viewerCount} espectadores` : ''}`
                     : mockItem.description,
                 url: String(firstSource.url || (login ? `https://twitch.tv/${login}` : mockItem.url)),
                 imageUrl: previewRaw ? cacheBustPreviewUrl(previewRaw) : mockItem.imageUrl
@@ -6258,7 +6276,7 @@ app.get('/api/guild/:guildId/weekly-summary-config', requireAuth, async (req, re
         res.json(config || weeklySummaryStore.defaultConfig());
     } catch (error) {
         console.error('Error obteniendo weekly summary config:', error);
-        res.status(500).json({ error: 'Error al obtener configuraciÃ³n del resumen semanal' });
+        res.status(500).json({ error: 'Error al obtener configuración del resumen semanal' });
     }
 });
 
@@ -6284,7 +6302,7 @@ app.post('/api/guild/:guildId/weekly-summary-config', requireAuth, async (req, r
         res.json({ success: true, config });
     } catch (error) {
         console.error('Error guardando weekly summary config:', error);
-        res.status(500).json({ error: 'Error al guardar configuraciÃ³n del resumen semanal' });
+        res.status(500).json({ error: 'Error al guardar configuración del resumen semanal' });
     }
 });
 
@@ -6299,8 +6317,8 @@ app.post('/api/guild/:guildId/weekly-summary-send', requireAuth, async (req, res
         if (!result.ok) {
             const reasons = {
                 no_channel: 'No hay canal configurado.',
-                channel_invalid: 'El canal configurado no es vÃ¡lido o el bot no tiene acceso.',
-                guild_unavailable: 'El servidor no estÃ¡ disponible.'
+                channel_invalid: 'El canal configurado no es válido o el bot no tiene acceso.',
+                guild_unavailable: 'El servidor no está disponible.'
             };
             return res.status(400).json({ error: reasons[result.reason] || 'No se pudo publicar el resumen.' });
         }
@@ -6321,7 +6339,7 @@ app.get('/api/guild/:guildId/payment-receipt-config', requireAuth, async (req, r
         res.json(paymentReceiptStore.publicConfig(config));
     } catch (error) {
         console.error('Error obteniendo payment receipt config:', error);
-        res.status(500).json({ error: 'Error al obtener configuraciÃ³n de pagos' });
+        res.status(500).json({ error: 'Error al obtener configuración de pagos' });
     }
 });
 
@@ -6375,7 +6393,7 @@ app.post('/api/guild/:guildId/payment-receipt-config', requireAuth, async (req, 
         res.json({ success: true, config: paymentReceiptStore.publicConfig(config) });
     } catch (error) {
         console.error('Error guardando payment receipt config:', error);
-        res.status(500).json({ error: 'Error al guardar configuraciÃ³n de pagos' });
+        res.status(500).json({ error: 'Error al guardar configuración de pagos' });
     }
 });
 
@@ -6412,18 +6430,18 @@ app.post('/api/guild/:guildId/payment-receipt-send', requireAuth, async (req, re
 
         if (!result.ok) {
             const reasons = {
-                disabled: 'El mÃ³dulo de pagos estÃ¡ desactivado.',
+                disabled: 'El módulo de pagos está desactivado.',
                 empty_receipt: 'Faltan datos del pago (producto, monto u orden).',
                 no_channel: 'No hay canal configurado.',
-                channel_invalid: 'El canal no es vÃ¡lido o el bot no tiene acceso.',
-                guild_unavailable: 'El servidor no estÃ¡ disponible.',
-                dm_user_not_found: 'No se encontrÃ³ el usuario de Discord para el DM.',
+                channel_invalid: 'El canal no es válido o el bot no tiene acceso.',
+                guild_unavailable: 'El servidor no está disponible.',
+                dm_user_not_found: 'No se encontró el usuario de Discord para el DM.',
                 dm_closed: 'No se pudo enviar el DM (MD cerrados).',
                 dm_missing_discord_id: 'Falta el Discord ID para enviar DM.',
-                send_failed: 'No se pudo enviar la notificaciÃ³n.'
+                send_failed: 'No se pudo enviar la notificación.'
             };
             return res.status(400).json({
-                error: reasons[result.reason] || 'No se pudo enviar la notificaciÃ³n de pago.',
+                error: reasons[result.reason] || 'No se pudo enviar la notificación de pago.',
                 details: result
             });
         }
@@ -6437,7 +6455,7 @@ app.post('/api/guild/:guildId/payment-receipt-send', requireAuth, async (req, re
         });
     } catch (error) {
         console.error('Error enviando payment receipt:', error);
-        res.status(500).json({ error: 'Error al enviar la notificaciÃ³n de pago' });
+        res.status(500).json({ error: 'Error al enviar la notificación de pago' });
     }
 });
 
@@ -6451,7 +6469,7 @@ app.get('/api/guild/:guildId/gacha-config', requireAuth, requirePremium, async (
         res.json(config || gachaStore.defaultConfig());
     } catch (error) {
         console.error('Error obteniendo gacha config:', error);
-        res.status(500).json({ error: 'Error al obtener configuraciÃ³n gacha' });
+        res.status(500).json({ error: 'Error al obtener configuración gacha' });
     }
 });
 
@@ -6461,7 +6479,7 @@ app.post('/api/guild/:guildId/gacha-config', requireAuth, requirePremium, async 
         const userGuild = req.session.guilds?.find((g) => g.id === guildId);
         if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
         if (!hasAdminOrManageGuildPermission(userGuild)) {
-            return res.status(403).json({ error: 'Necesitas permisos de gestiÃ³n en este servidor' });
+            return res.status(403).json({ error: 'Necesitas permisos de gestión en este servidor' });
         }
 
         const current = await gachaStore.getConfig(guildId);
@@ -6474,7 +6492,7 @@ app.post('/api/guild/:guildId/gacha-config', requireAuth, requirePremium, async 
         res.json({ success: true, config: saved });
     } catch (error) {
         console.error('Error guardando gacha config:', error);
-        res.status(500).json({ error: 'Error al guardar configuraciÃ³n gacha' });
+        res.status(500).json({ error: 'Error al guardar configuración gacha' });
     }
 });
 
@@ -6514,7 +6532,7 @@ app.get('/api/guild/:guildId/gacha-stats', requireAuth, requirePremium, async (r
         });
     } catch (error) {
         console.error('Error obteniendo gacha stats:', error);
-        res.status(500).json({ error: 'Error al obtener estadÃ­sticas gacha' });
+        res.status(500).json({ error: 'Error al obtener estadísticas gacha' });
     }
 });
 
@@ -6582,7 +6600,7 @@ app.get('/api/guild/:guildId/gacha-shop', requireAuth, requirePremium, async (re
         });
     } catch (error) {
         console.error('Error obteniendo tienda gacha:', error);
-        res.status(500).json({ error: 'Error al obtener catÃ¡logo de tienda' });
+        res.status(500).json({ error: 'Error al obtener catálogo de tienda' });
     }
 });
 
@@ -6593,7 +6611,7 @@ function requireGuildShopManager(req, res) {
         return null;
     }
     if (!hasAdminOrManageGuildPermission(userGuild)) {
-        res.status(403).json({ error: 'Necesitas permisos de gestiÃ³n en este servidor' });
+        res.status(403).json({ error: 'Necesitas permisos de gestión en este servidor' });
         return null;
     }
     return userGuild;
@@ -6767,7 +6785,7 @@ app.post('/api/guild/:guildId/community-shop-upload', requireAuth, requirePremiu
     try {
         if (!requireGuildShopManager(req, res)) return;
         const file = req.file;
-        if (!file?.buffer) return res.status(400).json({ error: 'No se recibiÃ³ ninguna imagen' });
+        if (!file?.buffer) return res.status(400).json({ error: 'No se recibió ninguna imagen' });
         if (!String(file.mimetype || '').startsWith('image/')) {
             return res.status(400).json({ error: 'El archivo debe ser una imagen' });
         }
@@ -6802,7 +6820,7 @@ app.post('/api/guild/:guildId/gacha-catalog/bulk-ban', requireAuth, requirePremi
         const userGuild = req.session.guilds?.find((g) => g.id === guildId);
         if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
         if (!hasAdminOrManageGuildPermission(userGuild)) {
-            return res.status(403).json({ error: 'Necesitas permisos de gestiÃ³n en este servidor' });
+            return res.status(403).json({ error: 'Necesitas permisos de gestión en este servidor' });
         }
         const ids = Array.isArray(req.body?.characterIds)
             ? [...new Set(req.body.characterIds.map((id) => String(id || '').trim()).filter(Boolean))].slice(0, 200)
@@ -6822,7 +6840,7 @@ app.post('/api/guild/:guildId/gacha-catalog/bulk-ban', requireAuth, requirePremi
             results
         });
     } catch (error) {
-        console.error('Error en bulk-ban de catÃ¡logo gacha:', error);
+        console.error('Error en bulk-ban de catálogo gacha:', error);
         return res.status(500).json({ error: 'No se pudieron eliminar los objetos' });
     }
 });
@@ -6833,7 +6851,7 @@ app.post('/api/guild/:guildId/gacha-catalog/:characterId', requireAuth, requireP
         const userGuild = req.session.guilds?.find((g) => g.id === guildId);
         if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
         if (!hasAdminOrManageGuildPermission(userGuild)) {
-            return res.status(403).json({ error: 'Necesitas permisos de gestiÃ³n en este servidor' });
+            return res.status(403).json({ error: 'Necesitas permisos de gestión en este servidor' });
         }
 
         const result = await gachaStore.setGuildCatalogItem(
@@ -6847,8 +6865,8 @@ app.post('/api/guild/:guildId/gacha-catalog/:characterId', requireAuth, requireP
         await gachaStore.ensureGuildEconomyContent(guildId);
         res.json({ success: true, item: result.item });
     } catch (error) {
-        console.error('Error guardando objeto del catÃ¡logo gacha:', error);
-        res.status(500).json({ error: 'Error al guardar objeto del catÃ¡logo' });
+        console.error('Error guardando objeto del catálogo gacha:', error);
+        res.status(500).json({ error: 'Error al guardar objeto del catálogo' });
     }
 });
 
@@ -6867,7 +6885,7 @@ app.get('/api/guild/:guildId/gacha-catalog/:characterId/image', requireAuth, req
         res.setHeader('Cache-Control', 'private, no-cache');
         return res.send(row.data);
     } catch (error) {
-        console.error('Error sirviendo imagen de catÃ¡logo gacha:', error);
+        console.error('Error sirviendo imagen de catálogo gacha:', error);
         return res.status(500).end();
     }
 });
@@ -6878,7 +6896,7 @@ app.delete('/api/guild/:guildId/gacha-catalog/:characterId', requireAuth, requir
         const userGuild = req.session.guilds?.find((g) => g.id === guildId);
         if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
         if (!hasAdminOrManageGuildPermission(userGuild)) {
-            return res.status(403).json({ error: 'Necesitas permisos de gestiÃ³n en este servidor' });
+            return res.status(403).json({ error: 'Necesitas permisos de gestión en este servidor' });
         }
 
         const banFromShop = req.body?.ban === true
@@ -6892,9 +6910,9 @@ app.delete('/api/guild/:guildId/gacha-catalog/:characterId', requireAuth, requir
 
         if (!result.ok) {
             const msg = result.reason === 'no_override'
-                ? 'Este personaje no tiene personalizaciÃ³n guardada en la base de datos.'
+                ? 'Este personaje no tiene personalización guardada en la base de datos.'
                 : result.reason === 'item_not_found'
-                    ? 'Personaje no encontrado en el catÃ¡logo global.'
+                    ? 'Personaje no encontrado en el catálogo global.'
                     : (result.reason || 'No se pudo eliminar');
             return res.status(400).json({ error: msg });
         }
@@ -6906,8 +6924,8 @@ app.delete('/api/guild/:guildId/gacha-catalog/:characterId', requireAuth, requir
             item: result.item
         });
     } catch (error) {
-        console.error('Error eliminando personalizaciÃ³n del catÃ¡logo:', error);
-        res.status(500).json({ error: 'Error al eliminar objeto del catÃ¡logo' });
+        console.error('Error eliminando personalización del catálogo:', error);
+        res.status(500).json({ error: 'Error al eliminar objeto del catálogo' });
     }
 });
 
@@ -6936,7 +6954,7 @@ app.get('/api/guild/:guildId/gacha-leaderboard', requireAuth, requirePremium, as
             return {
                 userId: entry.userId,
                 username: profile.username || profile.tag || 'Usuario',
-                tag: profile.tag || profile.username || `Â·Â·Â·${String(entry.userId).slice(-4)}`,
+                tag: profile.tag || profile.username || `···${String(entry.userId).slice(-4)}`,
                 avatar: profile.avatar,
                 coins,
                 totalClaims: Number(entry.totalClaims || 0),
@@ -7010,7 +7028,7 @@ app.get('/api/guild/:guildId/free-games/config', requireAuth, requirePremium, as
         res.json(config || freeGamesStore.defaultConfig());
     } catch (error) {
         console.error('Error obteniendo free-games config:', error);
-        res.status(500).json({ error: 'Error al obtener configuraciÃ³n de juegos gratis' });
+        res.status(500).json({ error: 'Error al obtener configuración de juegos gratis' });
     }
 });
 
@@ -7033,7 +7051,7 @@ app.post('/api/guild/:guildId/free-games/config', requireAuth, requirePremium, a
             },
             minDiscount: body.minDiscount ?? current?.minDiscount,
             color: String(body.color || current.color || '4ccb81').replace('#', '').slice(0, 6),
-            footerText: String(body.footerText || current.footerText || 'EyedBot Â· Juegos gratis').slice(0, 200),
+            footerText: String(body.footerText || current.footerText || 'EyedBot · Juegos gratis').slice(0, 200),
             notifiedIds: current.notifiedIds || [],
             embedMessages: current.embedMessages || [],
             updatedBy: req.session.user?.id || 'unknown'
@@ -7047,7 +7065,7 @@ app.post('/api/guild/:guildId/free-games/config', requireAuth, requirePremium, a
         res.json({ success: true, config: saved });
     } catch (error) {
         console.error('Error guardando free-games config:', error);
-        res.status(500).json({ error: 'Error al guardar configuraciÃ³n de juegos gratis' });
+        res.status(500).json({ error: 'Error al guardar configuración de juegos gratis' });
     }
 });
 
@@ -7096,7 +7114,7 @@ app.post('/api/guild/:guildId/free-games/test', requireAuth, requirePremium, asy
             mentionText: String(body.mentionText || current.mentionText || '').slice(0, 300),
             sources: body.sources && typeof body.sources === 'object' ? body.sources : current.sources,
             color: String(body.color || current.color || '4ccb81').replace('#', '').slice(0, 6),
-            footerText: String(body.footerText || current.footerText || 'EyedBot Â· Juegos gratis').slice(0, 200),
+            footerText: String(body.footerText || current.footerText || 'EyedBot · Juegos gratis').slice(0, 200),
             notifiedIds: current.notifiedIds || [],
             updatedBy: req.session.user?.id || 'unknown'
         });
@@ -7108,7 +7126,7 @@ app.post('/api/guild/:guildId/free-games/test', requireAuth, requirePremium, asy
         const channel = guild.channels.cache.get(config.channelId)
             || await guild.channels.fetch(config.channelId).catch(() => null);
         if (!channel || !channel.isTextBased()) {
-            return res.status(400).json({ error: 'Canal invÃ¡lido' });
+            return res.status(400).json({ error: 'Canal inválido' });
         }
 
         // Elegir un juego real si hay, si no armar uno demo
@@ -7122,24 +7140,24 @@ app.post('/api/guild/:guildId/free-games/test', requireAuth, requirePremium, asy
             source: 'epic',
             sourceLabel: 'Epic Games',
             title: 'Juego de prueba',
-            description: 'Este es un mensaje de prueba enviado desde el panel web. Un juego real aparecerÃ¡ aquÃ­ cuando se detecte una promociÃ³n.',
+            description: 'Este es un mensaje de prueba enviado desde el panel web. Un juego real aparecerá aquí cuando se detecte una promoción.',
             imageUrl: 'https://cdn2.unrealengine.com/egs-homepagepromoblade-tallpromomay2023-1920x1080-1920x1080-7e79fcf0b3a0.jpg',
             thumbnailUrl: '',
             originalPriceMinor: 2999,
             currency: 'EUR',
-            originalPrice: '29,99 â‚¬',
+            originalPrice: '29,99 €',
             discountPercent: 100,
             endsAt: new Date(Date.now() + 5 * 86400000).toISOString(),
             isUpcoming: false,
             storeUrl: 'https://store.epicgames.com/es-ES/free-games',
-            tags: ['AcciÃ³n', 'Aventura'],
+            tags: ['Acción', 'Aventura'],
             publisher: 'EyedBot Studios'
         };
 
         const embed = freeGamesService.buildFreeGameEmbed(demo, config);
 
         await channel.send({
-            content: `ðŸ§ª **Prueba de notificaciÃ³n**${config.mentionText ? `\n${config.mentionText}` : ''}`,
+            content: `🧪 **Prueba de notificación**${config.mentionText ? `\n${config.mentionText}` : ''}`,
             embeds: [embed],
             allowedMentions: { parse: ['users', 'roles', 'everyone'] }
         });
@@ -7169,7 +7187,7 @@ app.post('/api/guild/:guildId/free-games/refresh-embeds', requireAuth, requirePr
             mentionText: String(body.mentionText ?? current.mentionText ?? '').slice(0, 300),
             sources: body.sources && typeof body.sources === 'object' ? body.sources : current.sources,
             color: String(body.color || current.color || '4ccb81').replace('#', '').slice(0, 6),
-            footerText: String(body.footerText || current.footerText || 'EyedBot Â· Juegos gratis').slice(0, 200),
+            footerText: String(body.footerText || current.footerText || 'EyedBot · Juegos gratis').slice(0, 200),
             notifiedIds: current.notifiedIds || [],
             embedMessages: current.embedMessages || [],
             updatedBy: req.session.user?.id || 'unknown'
@@ -7182,7 +7200,7 @@ app.post('/api/guild/:guildId/free-games/refresh-embeds', requireAuth, requirePr
         const channel = guild.channels.cache.get(config.channelId)
             || await guild.channels.fetch(config.channelId).catch(() => null);
         if (!channel || !channel.isTextBased()) {
-            return res.status(400).json({ error: 'Canal invÃ¡lido' });
+            return res.status(400).json({ error: 'Canal inválido' });
         }
 
         const perms = channel.permissionsFor(guild.members.me);
@@ -7228,7 +7246,7 @@ app.get('/api/guild/:guildId/crunchyroll/config', requireAuth, async (req, res) 
         res.json(config || crunchyrollStore.defaultConfig());
     } catch (error) {
         console.error('Error obteniendo crunchyroll config:', error);
-        res.status(500).json({ error: 'Error al obtener configuraciÃ³n de Crunchyroll' });
+        res.status(500).json({ error: 'Error al obtener configuración de Crunchyroll' });
     }
 });
 
@@ -7260,7 +7278,7 @@ app.post('/api/guild/:guildId/crunchyroll/config', requireAuth, async (req, res)
             titleTemplate: String(body.titleTemplate || current.titleTemplate || '').slice(0, 200),
             descriptionTemplate: String(body.descriptionTemplate || current.descriptionTemplate || '').slice(0, 1500),
             color: String(body.color || current.color || 'f47521').replace('#', '').slice(0, 6),
-            footerText: String(body.footerText || current.footerText || 'EyedBot Â· Crunchyroll').slice(0, 200),
+            footerText: String(body.footerText || current.footerText || 'EyedBot · Crunchyroll').slice(0, 200),
             embedLargePreview: body.embedLargePreview !== false,
             notifyAllAnime: body.notifyAllAnime !== false,
             seenEpisodeIds: Array.isArray(current?.seenEpisodeIds) ? current.seenEpisodeIds : [],
@@ -7275,7 +7293,7 @@ app.post('/api/guild/:guildId/crunchyroll/config', requireAuth, async (req, res)
         const activeSeries = (config.series || []).filter((item) => item.enabled !== false && item.seriesId);
         if (config.enabled && config.notifyAllAnime === false && !activeSeries.length) {
             return res.status(400).json({
-                error: 'Activa "Todos los estrenos" o aÃ±ade al menos una serie a seguir'
+                error: 'Activa "Todos los estrenos" o añade al menos una serie a seguir'
             });
         }
 
@@ -7283,7 +7301,7 @@ app.post('/api/guild/:guildId/crunchyroll/config', requireAuth, async (req, res)
         res.json({ success: true, config: saved });
     } catch (error) {
         console.error('Error guardando crunchyroll config:', error);
-        res.status(500).json({ error: 'Error al guardar configuraciÃ³n de Crunchyroll' });
+        res.status(500).json({ error: 'Error al guardar configuración de Crunchyroll' });
     }
 });
 
@@ -7344,7 +7362,7 @@ app.post('/api/guild/:guildId/crunchyroll/test', requireAuth, async (req, res) =
             titleTemplate: String(body.titleTemplate || current.titleTemplate || '').slice(0, 200),
             descriptionTemplate: String(body.descriptionTemplate || current.descriptionTemplate || '').slice(0, 1500),
             color: String(body.color || current.color || 'f47521').replace('#', '').slice(0, 6),
-            footerText: String(body.footerText || current.footerText || 'EyedBot Â· Crunchyroll').slice(0, 200),
+            footerText: String(body.footerText || current.footerText || 'EyedBot · Crunchyroll').slice(0, 200),
             embedLargePreview: body.embedLargePreview !== false,
             series: Array.isArray(body.series) ? body.series : current.series || [],
             updatedBy: req.session.user?.id || 'unknown'
@@ -7411,7 +7429,7 @@ app.get('/api/guild/:guildId/channel-setup', requireAuth, async (req, res) => {
         if (!getBotClient()) return res.status(503).json({ error: 'Bot no disponible' });
 
         const guild = getBotClient().guilds.cache.get(guildId);
-        if (!guild) return res.status(404).json({ error: 'El bot no estÃ¡ en este servidor' });
+        if (!guild) return res.status(404).json({ error: 'El bot no está en este servidor' });
 
         const me = guild.members.me || await guild.members.fetch(getBotClient().user.id).catch(() => null);
         if (!me?.permissions?.has('ManageChannels')) {
@@ -7450,7 +7468,7 @@ app.post('/api/guild/:guildId/channel-setup/apply', requireAuth, async (req, res
         if (!getBotClient()) return res.status(503).json({ error: 'Bot no disponible' });
 
         const guild = getBotClient().guilds.cache.get(guildId);
-        if (!guild) return res.status(404).json({ error: 'El bot no estÃ¡ en este servidor' });
+        if (!guild) return res.status(404).json({ error: 'El bot no está en este servidor' });
 
         const me = guild.members.me || await guild.members.fetch(getBotClient().user.id).catch(() => null);
         if (!me?.permissions?.has('ManageChannels')) {
@@ -7463,7 +7481,7 @@ app.post('/api/guild/:guildId/channel-setup/apply', requireAuth, async (req, res
         if (!channelSetupTemplates.TEMPLATES[templateId]) {
             return res.status(400).json({
                 success: false,
-                error: 'Plantilla no vÃ¡lida',
+                error: 'Plantilla no válida',
                 created: [],
                 skipped: [],
                 errors: []
@@ -7489,7 +7507,7 @@ app.get('/api/guild/:guildId/leveling-config', requireAuth, async (req, res) => 
         res.json(config || levelingStore.defaultConfig());
     } catch (error) {
         console.error('Error obteniendo leveling config:', error);
-        res.status(500).json({ error: 'Error al obtener configuraciÃ³n de niveles' });
+        res.status(500).json({ error: 'Error al obtener configuración de niveles' });
     }
 });
 
@@ -7506,7 +7524,7 @@ app.post('/api/guild/:guildId/leveling-config', requireAuth, async (req, res) =>
         res.json({ success: true, config });
     } catch (error) {
         console.error('Error guardando leveling config:', error);
-        res.status(500).json({ error: 'Error al guardar configuraciÃ³n de niveles' });
+        res.status(500).json({ error: 'Error al guardar configuración de niveles' });
     }
 });
 
@@ -7533,7 +7551,7 @@ app.get('/api/guild/:guildId/leveling-leaderboard', requireAuth, async (req, res
             return {
                 userId: entry.userId,
                 username: profile.username || profile.tag || 'Usuario',
-                tag: profile.tag || profile.username || `Â·Â·Â·${String(entry.userId).slice(-4)}`,
+                tag: profile.tag || profile.username || `···${String(entry.userId).slice(-4)}`,
                 avatar: profile.avatar,
                 xp: entry.xp || 0,
                 level: progress.level,
@@ -7569,7 +7587,7 @@ app.get('/api/guild/:guildId/welcome-config', requireAuth, async (req, res) => {
         res.json(coerceWelcomeStyleForPanel(config));
     } catch (error) {
         console.error('Error obteniendo welcome config:', error);
-        res.status(500).json({ error: 'Error al obtener configuraciÃ³n de bienvenida' });
+        res.status(500).json({ error: 'Error al obtener configuración de bienvenida' });
     }
 });
 
@@ -7580,7 +7598,7 @@ app.post('/api/guild/:guildId/verify-image', requireAuth, upload.single('imageFi
         if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
 
         const file = req.file;
-        if (!file?.buffer) return res.status(400).json({ error: 'No se recibiÃ³ ninguna imagen' });
+        if (!file?.buffer) return res.status(400).json({ error: 'No se recibió ninguna imagen' });
         if (!String(file.mimetype || '').startsWith('image/')) {
             return res.status(400).json({ error: 'El archivo debe ser una imagen' });
         }
@@ -7671,7 +7689,7 @@ app.post('/api/guild/:guildId/welcome-image', requireAuth, upload.single('imageF
         if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
 
         const file = req.file;
-        if (!file?.buffer) return res.status(400).json({ error: 'No se recibiÃ³ ninguna imagen' });
+        if (!file?.buffer) return res.status(400).json({ error: 'No se recibió ninguna imagen' });
         if (!String(file.mimetype || '').startsWith('image/')) {
             return res.status(400).json({ error: 'El archivo debe ser una imagen' });
         }
@@ -7689,7 +7707,7 @@ app.post('/api/guild/:guildId/welcome-image', requireAuth, upload.single('imageF
 
         const apiPath = greetingImageStore.buildApiPath(guildId, slot);
         const diskPublicPath = `/uploads/welcome/${fileName}`;
-        // Si MySQL falla, el panel/Discord pueden usar el archivo en disco vÃ­a /uploads.
+        // Si MySQL falla, el panel/Discord pueden usar el archivo en disco vía /uploads.
         const mediaPath = storedDb ? apiPath : diskPublicPath;
         const panelUrl = `${req.protocol}://${req.get('host')}${mediaPath}?t=${Date.now()}`;
         const publicUrl = buildPublicUploadUrl(req, mediaPath);
@@ -7715,7 +7733,7 @@ app.post('/api/guild/:guildId/welcome-image', requireAuth, upload.single('imageF
         if (!storedDb) {
             return res.status(200).json({
                 success: true,
-                warning: 'La imagen quedÃ³ en disco (/uploads) porque MySQL no la guardÃ³. Revisa la DB cuando puedas.',
+                warning: 'La imagen quedó en disco (/uploads) porque MySQL no la guardó. Revisa la DB cuando puedas.',
                 path: mediaPath,
                 url: panelUrl,
                 publicUrl,
@@ -7804,7 +7822,7 @@ app.delete('/api/guild/:guildId/verify-image', requireAuth, async (req, res) => 
         res.json({ success: true, config: sanitizeVerifyConfigForPanel(nextCfg) });
     } catch (error) {
         console.error('Error eliminando imagen de verify:', error);
-        res.status(500).json({ error: 'Error al eliminar imagen de verificaciÃ³n' });
+        res.status(500).json({ error: 'Error al eliminar imagen de verificación' });
     }
 });
 
@@ -7814,23 +7832,23 @@ app.post('/api/guild/:guildId/gacha-catalog-upload', requireAuth, requirePremium
         const userGuild = req.session.guilds?.find((g) => g.id === guildId);
         if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
         if (!hasAdminOrManageGuildPermission(userGuild)) {
-            return res.status(403).json({ error: 'Necesitas permisos de gestiÃ³n en este servidor' });
+            return res.status(403).json({ error: 'Necesitas permisos de gestión en este servidor' });
         }
 
         const file = req.file;
-        if (!file?.buffer) return res.status(400).json({ error: 'No se recibiÃ³ ninguna imagen' });
+        if (!file?.buffer) return res.status(400).json({ error: 'No se recibió ninguna imagen' });
         if (!String(file.mimetype || '').startsWith('image/')) {
             return res.status(400).json({ error: 'El archivo debe ser una imagen' });
         }
 
         const characterId = String(req.body?.characterId || '').trim();
         if (!characterId) {
-            return res.status(400).json({ error: 'Selecciona la fila del catÃ¡logo antes de subir (falta characterId).' });
+            return res.status(400).json({ error: 'Selecciona la fila del catálogo antes de subir (falta characterId).' });
         }
 
         const existsInGlobal = gachaStore.getCharacterPool().some((c) => c.id === characterId);
         if (!existsInGlobal) {
-            return res.status(400).json({ error: 'Personaje no encontrado en el catÃ¡logo global del bot.' });
+            return res.status(400).json({ error: 'Personaje no encontrado en el catálogo global del bot.' });
         }
 
         const stored = await gachaStore.setGuildCatalogShopImageBlob(guildId, characterId, file.buffer, file.mimetype);
@@ -7886,8 +7904,8 @@ app.post('/api/guild/:guildId/gacha-catalog-upload', requireAuth, requirePremium
             discordEmbedUnreachable: false
         });
     } catch (error) {
-        console.error('Error subiendo imagen de catÃ¡logo gacha:', error);
-        res.status(500).json({ error: 'Error al subir imagen del catÃ¡logo' });
+        console.error('Error subiendo imagen de catálogo gacha:', error);
+        res.status(500).json({ error: 'Error al subir imagen del catálogo' });
     }
 });
 
@@ -7910,7 +7928,7 @@ app.post('/api/guild/:guildId/welcome-config', requireAuth, async (req, res) => 
         res.json({ success: true, config, storedInDb: true });
     } catch (error) {
         console.error('Error guardando welcome config:', error);
-        res.status(500).json({ error: 'Error al guardar configuraciÃ³n de bienvenida' });
+        res.status(500).json({ error: 'Error al guardar configuración de bienvenida' });
     }
 });
 
@@ -8075,7 +8093,7 @@ app.get('/api/guild/:guildId/goodbye-config', requireAuth, async (req, res) => {
         res.json(config);
     } catch (error) {
         console.error('Error obteniendo goodbye config:', error);
-        res.status(500).json({ error: 'Error al obtener configuraciÃ³n de despedida' });
+        res.status(500).json({ error: 'Error al obtener configuración de despedida' });
     }
 });
 
@@ -8098,7 +8116,7 @@ app.post('/api/guild/:guildId/goodbye-config', requireAuth, async (req, res) => 
         res.json({ success: true, config, storedInDb: true });
     } catch (error) {
         console.error('Error guardando goodbye config:', error);
-        res.status(500).json({ error: 'Error al guardar configuraciÃ³n de despedida' });
+        res.status(500).json({ error: 'Error al guardar configuración de despedida' });
     }
 });
 
@@ -8154,7 +8172,7 @@ app.post('/api/send-embed', requireAuth, upload.fields([{ name: 'imageFile', max
         const embed = typeof embedRaw === 'string' ? JSON.parse(embedRaw) : embedRaw;
 
         if (!embed || typeof embed !== 'object') {
-            return res.status(400).json({ error: 'Payload de embed invÃ¡lido' });
+            return res.status(400).json({ error: 'Payload de embed inválido' });
         }
 
         if (!getBotClient()) {
@@ -8212,7 +8230,7 @@ app.post('/api/send-embed', requireAuth, upload.fields([{ name: 'imageFile', max
         const thumbnailUpload = req.files?.thumbnailFile?.[0];
         const stamp = Date.now();
 
-        // Nombres seguros: EmbedBuilder exige que attachment:// sea una URL vÃ¡lida (sin espacios/comas).
+        // Nombres seguros: EmbedBuilder exige que attachment:// sea una URL válida (sin espacios/comas).
         const embedAttachmentName = (file, fallbackBase) => {
             const ext = extFromMimeOrName(file?.mimetype, file?.originalname);
             const base = sanitizeUploadName(
@@ -8258,12 +8276,12 @@ app.post('/api/send-embed', requireAuth, upload.fields([{ name: 'imageFile', max
 
         if (rawMessageId) {
             if (!/^\d{10,25}$/.test(rawMessageId)) {
-                return res.status(400).json({ error: 'ID de mensaje invÃ¡lido' });
+                return res.status(400).json({ error: 'ID de mensaje inválido' });
             }
 
             const message = await channel.messages.fetch(rawMessageId).catch(() => null);
             if (!message) {
-                return res.status(404).json({ error: 'No se encontrÃ³ el mensaje en ese canal (revisa el ID y el canal)' });
+                return res.status(404).json({ error: 'No se encontró el mensaje en ese canal (revisa el ID y el canal)' });
             }
             if (message.author.id !== getBotClient().user.id) {
                 return res.status(400).json({ error: 'Solo se pueden editar mensajes enviados por el bot' });
@@ -8274,7 +8292,7 @@ app.post('/api/send-embed', requireAuth, upload.fields([{ name: 'imageFile', max
                 files: hasFiles ? files : []
             });
 
-            console.log(`[Embed] ${req.session.user.username} editÃ³ mensaje ${rawMessageId} en ${guild.name}/${channel.name}`);
+            console.log(`[Embed] ${req.session.user.username} editó mensaje ${rawMessageId} en ${guild.name}/${channel.name}`);
 
             return res.json({
                 success: true,
@@ -8286,7 +8304,7 @@ app.post('/api/send-embed', requireAuth, upload.fields([{ name: 'imageFile', max
 
         await channel.send({ embeds: [discordEmbed], files });
 
-        console.log(`[Embed] ${req.session.user.username} enviÃ³ un embed en ${guild.name}/${channel.name}`);
+        console.log(`[Embed] ${req.session.user.username} envió un embed en ${guild.name}/${channel.name}`);
 
         res.json({ success: true, updated: false, message: 'Embed enviado correctamente' });
     } catch (error) {
@@ -8319,7 +8337,7 @@ app.post('/api/guild/:guildId/nuke', requireOwner, async (req, res) => {
             : 'owner (panel web)';
         const result = await executeGuildNuke(guild, getBotClient(), actorTag);
 
-        console.log(`[Nuke] ${actorTag} ejecutÃ³ nuke en ${guild.name} (${guild.id})`);
+        console.log(`[Nuke] ${actorTag} ejecutó nuke en ${guild.name} (${guild.id})`);
         return res.json({
             success: true,
             message: 'Nuke completado.',
@@ -8343,7 +8361,7 @@ app.post('/api/send-owner-attachment', requireOwner, handleOwnerAttachmentUpload
             return res.status(500).json({ error: 'Bot no disponible' });
         }
         if (!req.file) {
-            return res.status(400).json({ error: 'No se recibiÃ³ ningÃºn archivo' });
+            return res.status(400).json({ error: 'No se recibió ningún archivo' });
         }
 
         let guild = getBotClient().guilds.cache.get(String(guildId));
@@ -8377,7 +8395,7 @@ app.post('/api/send-owner-attachment', requireOwner, handleOwnerAttachmentUpload
         const attachment = new AttachmentBuilder(uploadedPath, { name: displayName });
         await channel.send({ files: [attachment] });
 
-        console.log(`[OwnerAttachment] ${req.session.user?.username || 'owner'} enviÃ³ archivo en ${guild.name}/${channel.name}`);
+        console.log(`[OwnerAttachment] ${req.session.user?.username || 'owner'} envió archivo en ${guild.name}/${channel.name}`);
         return res.json({ success: true, message: 'Archivo enviado correctamente' });
     } catch (error) {
         console.error('Error enviando adjunto owner:', error);
@@ -8421,7 +8439,7 @@ app.post('/api/embed-templates', requireAuth, upload.fields([
         if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
 
         const cleanName = String(name).trim().slice(0, 80);
-        if (!cleanName) return res.status(400).json({ error: 'Nombre de plantilla invÃ¡lido' });
+        if (!cleanName) return res.status(400).json({ error: 'Nombre de plantilla inválido' });
 
         const imageUpload = req.files?.imageFile?.[0];
         const thumbnailUpload = req.files?.thumbnailFile?.[0];
@@ -8493,7 +8511,7 @@ app.delete('/api/embed-templates/:guildId/:templateId', requireAuth, (req, res) 
     }
 });
 
-// Ruta para obtener estadÃ­sticas del bot
+// Ruta para obtener estadísticas del bot
 app.get('/api/stats', requireAuth, (req, res) => {
     if (!isOwnerUser(req.session.user)) {
         return res.status(403).json({ error: 'Estadisticas disponibles solo para el creador' });
@@ -8618,7 +8636,7 @@ app.get('/api/commands', (req, res) => {
     const commandsPath = path.join(__dirname, '..', 'src', 'commands');
     
     const commands = Array.from(getBotClient().commands.values()).map(cmd => {
-        // Intentar obtener la categorÃ­a de la ruta del archivo
+        // Intentar obtener la categoría de la ruta del archivo
         let category = 'other';
         
         // Buscar el archivo del comando en las carpetas
@@ -8636,16 +8654,16 @@ app.get('/api/commands', (req, res) => {
             }
         } catch (e) {
             // Si no se puede determinar, usar 'other'
-            console.error('Error determinando categorÃ­a:', e);
+            console.error('Error determinando categoría:', e);
         }
         
         return {
             name: cmd.data.name,
-            description: cmd.data.description || 'Sin descripciÃ³n',
+            description: cmd.data.description || 'Sin descripción',
             category: category,
             options: (cmd.data.options || []).map(opt => ({
                 name: opt.name,
-                description: opt.description || 'Sin descripciÃ³n',
+                description: opt.description || 'Sin descripción',
                 type: opt.type,
                 required: opt.required || false
             }))
@@ -8655,7 +8673,7 @@ app.get('/api/commands', (req, res) => {
     res.json(commands);
 });
 
-// Ruta para obtener informaciÃ³n detallada del servidor
+// Ruta para obtener información detallada del servidor
 app.get('/api/guild/:guildId/info', requireAuth, async (req, res) => {
     try {
         const { guildId } = req.params;
@@ -8907,19 +8925,19 @@ app.get('/api/guild/:guildId/info', requireAuth, async (req, res) => {
 
         res.json(info);
     } catch (error) {
-        console.error('Error obteniendo informaciÃ³n del servidor:', error);
-        res.status(500).json({ error: 'Error al obtener informaciÃ³n del servidor' });
+        console.error('Error obteniendo información del servidor:', error);
+        res.status(500).json({ error: 'Error al obtener información del servidor' });
     }
 });
 
-// Ruta para ejecutar comandos de moderaciÃ³n
+// Ruta para ejecutar comandos de moderación
 app.post('/api/moderate', requireAuth, async (req, res) => {
     try {
         const { guildId, action, userId, reason } = req.body;
         const safeGuildId = String(guildId || '').trim();
         const safeUserId = String(userId || '').trim();
         if (!safeGuildId || !safeUserId || !action) {
-            return res.status(400).json({ error: 'Faltan parÃ¡metros obligatorios' });
+            return res.status(400).json({ error: 'Faltan parámetros obligatorios' });
         }
 
         if (!getBotClient()) {
@@ -8946,7 +8964,7 @@ app.post('/api/moderate', requireAuth, async (req, res) => {
             return res.status(404).json({ error: 'Usuario no encontrado' });
         }
         if (member.id === guild.ownerId) {
-            return res.status(403).json({ error: 'No se puede moderar al dueÃ±o del servidor' });
+            return res.status(403).json({ error: 'No se puede moderar al dueño del servidor' });
         }
 
         const moderator = req.session.user.username;
@@ -8993,18 +9011,18 @@ app.post('/api/moderate', requireAuth, async (req, res) => {
                 result = { success: true, message: `Timeout removido de ${member.user.tag}` };
                 break;
             default:
-                return res.status(400).json({ error: 'AcciÃ³n no vÃ¡lida' });
+                return res.status(400).json({ error: 'Acción no válida' });
         }
 
-        console.log(`[ModeraciÃ³n] ${moderator} ejecutÃ³ ${action} en ${member.user.tag} en ${guild.name}`);
+        console.log(`[Moderación] ${moderator} ejecutó ${action} en ${member.user.tag} en ${guild.name}`);
         res.json(result);
     } catch (error) {
-        console.error('Error en moderaciÃ³n:', error);
-        res.status(500).json({ error: 'Error al ejecutar acciÃ³n de moderaciÃ³n' });
+        console.error('Error en moderación:', error);
+        res.status(500).json({ error: 'Error al ejecutar acción de moderación' });
     }
 });
 
-// Ruta para obtener informaciÃ³n de mÃºsica
+// Ruta para obtener información de música
 app.get('/api/guild/:guildId/music', requireAuth, async (req, res) => {
     try {
         const { guildId } = req.params;
@@ -9018,12 +9036,12 @@ app.get('/api/guild/:guildId/music', requireAuth, async (req, res) => {
             return res.status(404).json({ error: 'Servidor no encontrado' });
         }
 
-        // Intentar obtener informaciÃ³n del sistema de mÃºsica
+        // Intentar obtener información del sistema de música
         const musicSystem = getBotClient().musicSystem;
         if (!musicSystem) {
             return res.json({ 
                 playing: false, 
-                message: 'Sistema de mÃºsica no disponible' 
+                message: 'Sistema de música no disponible' 
             });
         }
 
@@ -9054,12 +9072,12 @@ app.get('/api/guild/:guildId/music', requireAuth, async (req, res) => {
             queueLength: queue.songs.length
         });
     } catch (error) {
-        console.error('Error obteniendo informaciÃ³n de mÃºsica:', error);
-        res.status(500).json({ error: 'Error al obtener informaciÃ³n de mÃºsica' });
+        console.error('Error obteniendo información de música:', error);
+        res.status(500).json({ error: 'Error al obtener información de música' });
     }
 });
 
-// Ruta para controlar mÃºsica
+// Ruta para controlar música
 app.post('/api/guild/:guildId/music/control', requireAuth, async (req, res) => {
     try {
         const { guildId } = req.params;
@@ -9076,10 +9094,10 @@ app.post('/api/guild/:guildId/music/control', requireAuth, async (req, res) => {
 
         const musicSystem = getBotClient().musicSystem;
         if (!musicSystem) {
-            return res.status(500).json({ error: 'Sistema de mÃºsica no disponible' });
+            return res.status(500).json({ error: 'Sistema de música no disponible' });
         }
 
-        // Simular interacciÃ³n para el sistema de mÃºsica
+        // Simular interacción para el sistema de música
         const fakeInteraction = {
             guild: guild,
             member: guild.members.cache.get(req.session.user.id),
@@ -9094,32 +9112,32 @@ app.post('/api/guild/:guildId/music/control', requireAuth, async (req, res) => {
         switch (action) {
             case 'pause':
                 await musicSystem.handleMusicControl(fakeInteraction, 'pause');
-                result = { success: true, message: 'ReproducciÃ³n pausada' };
+                result = { success: true, message: 'Reproducción pausada' };
                 break;
             case 'resume':
                 await musicSystem.handleMusicControl(fakeInteraction, 'resume');
-                result = { success: true, message: 'ReproducciÃ³n reanudada' };
+                result = { success: true, message: 'Reproducción reanudada' };
                 break;
             case 'skip':
                 await musicSystem.handleMusicControl(fakeInteraction, 'skip');
-                result = { success: true, message: 'CanciÃ³n saltada' };
+                result = { success: true, message: 'Canción saltada' };
                 break;
             case 'stop':
                 await musicSystem.handleMusicControl(fakeInteraction, 'stop');
-                result = { success: true, message: 'ReproducciÃ³n detenida' };
+                result = { success: true, message: 'Reproducción detenida' };
                 break;
             case 'shuffle':
                 await musicSystem.handleMusicControl(fakeInteraction, 'shuffle');
                 result = { success: true, message: 'Cola mezclada' };
                 break;
             default:
-                return res.status(400).json({ error: 'AcciÃ³n no vÃ¡lida' });
+                return res.status(400).json({ error: 'Acción no válida' });
         }
 
         res.json(result);
     } catch (error) {
-        console.error('Error controlando mÃºsica:', error);
-        res.status(500).json({ error: error.message || 'Error al controlar mÃºsica' });
+        console.error('Error controlando música:', error);
+        res.status(500).json({ error: error.message || 'Error al controlar música' });
     }
 });
 
@@ -9146,7 +9164,7 @@ app.get('/api/guild/:guildId/members', requireAuth, async (req, res) => {
                 timeoutAfter(7000, 'guild.members.fetch timeout')
             ]);
         } catch (error) {
-            console.warn(`âš ï¸ members fetch fallback (${guildId}):`, error.message);
+            console.warn(`⚠️ members fetch fallback (${guildId}):`, error.message);
         }
         
         let members = Array.from(guild.members.cache.values())
@@ -9307,7 +9325,7 @@ async function requireCommunityService(req, res, next) {
     }
     const provided = bearerToken(req.headers.authorization);
     if (!safeSecretEqual(provided, expected)) {
-        return communityError(res, 401, 'INVALID_SERVICE_CREDENTIALS', 'Credenciales de servicio invÃ¡lidas');
+        return communityError(res, 401, 'INVALID_SERVICE_CREDENTIALS', 'Credenciales de servicio inválidas');
     }
     const signedRequest = {
         method: req.method,
@@ -9320,7 +9338,7 @@ async function requireCommunityService(req, res, next) {
     };
     const verification = verifyCommunitySignature(signedRequest, signingSecret);
     if (!verification.ok) {
-        return communityError(res, 401, verification.reason.toUpperCase(), 'Identidad comunitaria invÃ¡lida');
+        return communityError(res, 401, verification.reason.toUpperCase(), 'Identidad comunitaria inválida');
     }
     try {
         const freshNonce = await consumeCommunityNonce(
@@ -9372,7 +9390,7 @@ app.use('/api/community', requireCommunityService, communityRateLimiter, communi
 function requireSignedTarget(req, res, rawTarget) {
     const target = communityUserId(rawTarget);
     if (!target) {
-        communityError(res, 400, 'INVALID_USER', 'Usuario invÃ¡lido');
+        communityError(res, 400, 'INVALID_USER', 'Usuario inválido');
         return '';
     }
     if (!signedTargetMatches(req.communityIdentity?.userId, target)) {
@@ -9432,7 +9450,7 @@ app.get('/api/community/events', requireCommunityService, async (req, res) => {
     const lastEventId = headerId ?? queryId ?? '0';
     const parsedLastId = parseEventId(lastEventId);
     if (parsedLastId === null) {
-        return communityError(res, 400, 'INVALID_LAST_EVENT_ID', 'Last-Event-ID invÃ¡lido');
+        return communityError(res, 400, 'INVALID_LAST_EVENT_ID', 'Last-Event-ID inválido');
     }
 
     const userId = req.communityIdentity.userId;
@@ -9541,7 +9559,7 @@ app.get('/api/community/events', requireCommunityService, async (req, res) => {
                         return;
                     }
                 } catch {
-                    // Un fallo transitorio no expulsa al usuario; se reintentarÃ¡ despuÃ©s.
+                    // Un fallo transitorio no expulsa al usuario; se reintentará después.
                 } finally {
                     membershipCheckRunning = false;
                 }
@@ -9552,7 +9570,7 @@ app.get('/api/community/events', requireCommunityService, async (req, res) => {
         }, HEARTBEAT_MS);
         heartbeat.unref?.();
     } catch (error) {
-        console.error('[community-events] FallÃ³ replay SSE:', error?.message || error);
+        console.error('[community-events] Falló replay SSE:', error?.message || error);
         cleanup();
         res.end();
     }
@@ -9604,8 +9622,8 @@ app.get('/api/community/settings', requireCommunityService, async (req, res) => 
             requestId: res.locals.communityRequestId
         });
     } catch (error) {
-        console.error('Error cargando configuraciÃ³n comunitaria:', error);
-        return communityError(res, 500, 'SETTINGS_FAILED', 'No se pudo cargar la configuraciÃ³n');
+        console.error('Error cargando configuración comunitaria:', error);
+        return communityError(res, 500, 'SETTINGS_FAILED', 'No se pudo cargar la configuración');
     }
 });
 
@@ -9641,7 +9659,7 @@ app.patch('/api/community/admin/settings', requireCommunityService, async (req, 
             patch.features = {};
             for (const [key, value] of Object.entries(body.features)) {
                 if (!COMMUNITY_FEATURE_KEYS.includes(key) || typeof value !== 'boolean') {
-                    return communityError(res, 400, 'INVALID_SETTINGS', `Feature invÃ¡lida: ${key}`);
+                    return communityError(res, 400, 'INVALID_SETTINGS', `Feature inválida: ${key}`);
                 }
                 patch.features[key] = value;
             }
@@ -9659,8 +9677,8 @@ app.patch('/api/community/admin/settings', requireCommunityService, async (req, 
         }, 'community.settings_changed');
         return res.json({ settings, requestId: res.locals.communityRequestId });
     } catch (error) {
-        console.error('Error actualizando configuraciÃ³n comunitaria:', error);
-        return communityError(res, 500, 'SETTINGS_UPDATE_FAILED', 'No se pudo guardar la configuraciÃ³n');
+        console.error('Error actualizando configuración comunitaria:', error);
+        return communityError(res, 500, 'SETTINGS_UPDATE_FAILED', 'No se pudo guardar la configuración');
     }
 });
 
@@ -9671,11 +9689,11 @@ async function requireCommunityShopEnabled(req, res) {
         gachaStore.getConfig(guildId)
     ]);
     if (settings.features.shop === false) {
-        communityError(res, 404, 'FEATURE_DISABLED', 'La tienda estÃ¡ desactivada');
+        communityError(res, 404, 'FEATURE_DISABLED', 'La tienda está desactivada');
         return false;
     }
     if (!config.economyEnabled || !config.shopEnabled) {
-        communityError(res, 503, 'SHOP_DISABLED', 'La economÃ­a o la tienda estÃ¡n desactivadas en EyedBot');
+        communityError(res, 503, 'SHOP_DISABLED', 'La economía o la tienda están desactivadas en EyedBot');
         return false;
     }
     return true;
@@ -9702,7 +9720,7 @@ app.get('/api/community/gacha-catalog-image/:characterId', requireCommunityServi
     try {
         const characterId = String(req.params.characterId || '').trim().slice(0, 128);
         if (!characterId || !/^[a-zA-Z0-9_-]{1,128}$/.test(characterId)) {
-            return communityError(res, 400, 'INVALID_CHARACTER', 'Personaje invÃ¡lido');
+            return communityError(res, 400, 'INVALID_CHARACTER', 'Personaje inválido');
         }
         const guildId = req.communityIdentity.guild.id;
         const image = await gachaStore.resolveGuildCatalogShopImage(guildId, characterId);
@@ -9711,7 +9729,7 @@ app.get('/api/community/gacha-catalog-image/:characterId', requireCommunityServi
         res.setHeader('Cache-Control', 'private, max-age=300');
         return res.send(Buffer.from(image.data));
     } catch (error) {
-        console.error('Error sirviendo imagen de catÃ¡logo gacha:', error);
+        console.error('Error sirviendo imagen de catálogo gacha:', error);
         return communityError(res, 500, 'CATALOG_IMAGE_FAILED', 'No se pudo cargar la imagen');
     }
 });
@@ -9870,8 +9888,8 @@ app.get('/api/community/server', requireCommunityService, async (req, res) => {
             leaderboard: leaders
         });
     } catch (error) {
-        console.error('Error en estadÃ­sticas comunitarias:', error);
-        return res.status(500).json({ error: 'No se pudieron cargar las estadÃ­sticas del servidor' });
+        console.error('Error en estadísticas comunitarias:', error);
+        return res.status(500).json({ error: 'No se pudieron cargar las estadísticas del servidor' });
     }
 });
 
@@ -10233,7 +10251,7 @@ app.get('/api/community/members', requireCommunityService, async (req, res) => {
 app.get('/api/community/member/:memberId', requireCommunityService, async (req, res) => {
     try {
         const memberId = communityUserId(req.params.memberId);
-        if (!memberId) return communityError(res, 400, 'INVALID_USER', 'Usuario invÃ¡lido');
+        if (!memberId) return communityError(res, 400, 'INVALID_USER', 'Usuario inválido');
         if (req.query.userId && !signedTargetMatches(req.communityIdentity.userId, req.query.userId)) {
             return communityError(res, 403, 'SAME_USER_REQUIRED', 'La identidad consultada no coincide con la firma');
         }
@@ -10262,7 +10280,7 @@ app.get('/api/community/member/:memberId', requireCommunityService, async (req, 
         const { activity: _privateActivity, ...publicUser } = summary;
         return res.json({ user: publicUser, badges });
     } catch (error) {
-        console.error('Error cargando perfil comunitario pÃºblico:', error);
+        console.error('Error cargando perfil comunitario público:', error);
         return res.status(500).json({ error: 'No se pudo cargar el perfil' });
     }
 });
@@ -10297,7 +10315,7 @@ app.get('/api/community/ranking', requireCommunityService, async (req, res) => {
         const limit = Math.max(1, Math.min(50, Number.parseInt(req.query.limit || '25', 10) || 25));
         const cursor = req.query.cursor ? decodeRankingCursor(req.query.cursor) : null;
         if (req.query.cursor && !cursor) {
-            return communityError(res, 400, 'INVALID_CURSOR', 'Cursor invÃ¡lido');
+            return communityError(res, 400, 'INVALID_CURSOR', 'Cursor inválido');
         }
 
         const guild = req.communityIdentity.guild;
@@ -10360,7 +10378,7 @@ app.get('/api/community/challenges/:userId', requireCommunityService, async (req
 app.post('/api/community/challenges/:challengeId/claim', requireCommunityService, async (req, res) => {
     try {
         if (req.body?.userId !== undefined && !communityUserId(req.body.userId)) {
-            return communityError(res, 400, 'INVALID_USER', 'Usuario invÃ¡lido');
+            return communityError(res, 400, 'INVALID_USER', 'Usuario inválido');
         }
         const userId = communityUserId(req.body?.userId) || req.communityIdentity.userId;
         if (!signedTargetMatches(req.communityIdentity.userId, userId)) {
@@ -10368,7 +10386,7 @@ app.post('/api/community/challenges/:challengeId/claim', requireCommunityService
         }
         const challengeId = String(req.params.challengeId || '').trim();
         if (!/^[a-z0-9_-]{1,64}$/i.test(challengeId)) {
-            return communityError(res, 400, 'INVALID_CHALLENGE', 'Reto invÃ¡lido');
+            return communityError(res, 400, 'INVALID_CHALLENGE', 'Reto inválido');
         }
         const result = await communityChallenges.claimChallenge(
             req.communityIdentity.guild.id, userId, challengeId
@@ -10377,7 +10395,7 @@ app.post('/api/community/challenges/:challengeId/claim', requireCommunityService
             return communityError(res, 404, 'CHALLENGE_NOT_FOUND', 'Reto no encontrado para el periodo actual');
         }
         if (!result.ok && result.reason === 'incomplete') {
-            return communityError(res, 409, 'CHALLENGE_INCOMPLETE', 'El reto todavÃ­a no estÃ¡ completado');
+            return communityError(res, 409, 'CHALLENGE_INCOMPLETE', 'El reto todavía no está completado');
         }
         return res.json({
             claimed: true,
@@ -10481,7 +10499,7 @@ app.patch('/api/community/plans/:id/status', requireCommunityService, async (req
 app.post('/api/community/plans/:id/invitations', requireCommunityService, async (req, res) => {
     try {
         const inviteeId = communityUserId(req.body?.userId);
-        if (!inviteeId) return communityError(res, 400, 'INVALID_INVITEE', 'Invitado invÃ¡lido');
+        if (!inviteeId) return communityError(res, 400, 'INVALID_INVITEE', 'Invitado inválido');
         const target = await requireCommunityMember(inviteeId);
         if (target.error) return communityError(res, target.status, 'INVITEE_NOT_FOUND', 'El invitado debe ser un miembro humano actual');
         const viewer = await communityPlanViewer(req);
@@ -10490,7 +10508,7 @@ app.post('/api/community/plans/:id/invitations', requireCommunityService, async 
         );
         return res.status(201).json({ invitation, requestId: res.locals.communityRequestId });
     } catch (error) {
-        return communityServiceFailure(res, error, 'PLAN_INVITE_FAILED', 'No se pudo enviar la invitaciÃ³n');
+        return communityServiceFailure(res, error, 'PLAN_INVITE_FAILED', 'No se pudo enviar la invitación');
     }
 });
 
@@ -10499,14 +10517,14 @@ app.post('/api/community/plans/:id/invitations/:decision', requireCommunityServi
         const decision = String(req.params.decision) === 'accept' ? 'accepted'
             : String(req.params.decision) === 'reject' ? 'rejected'
                 : '';
-        if (!decision) return communityError(res, 400, 'INVALID_INVITATION_DECISION', 'Respuesta invÃ¡lida');
+        if (!decision) return communityError(res, 400, 'INVALID_INVITATION_DECISION', 'Respuesta inválida');
         const viewer = await communityPlanViewer(req);
         const invitation = await communityPlans.respondInvitation(
             req.communityIdentity.guild.id, req.params.id, viewer, decision
         );
         return res.json({ invitation, requestId: res.locals.communityRequestId });
     } catch (error) {
-        return communityServiceFailure(res, error, 'PLAN_INVITATION_FAILED', 'No se pudo responder la invitaciÃ³n');
+        return communityServiceFailure(res, error, 'PLAN_INVITATION_FAILED', 'No se pudo responder la invitación');
     }
 });
 
@@ -10558,7 +10576,7 @@ app.post('/api/community/parties/:id/join', requireCommunityService, async (req,
 app.post('/api/community/parties/:id/invite', requireCommunityService, async (req, res) => {
     try {
         const targetId = communityUserId(req.body?.userId);
-        if (!targetId) return communityError(res, 400, 'INVALID_USER', 'Usuario invÃ¡lido');
+        if (!targetId) return communityError(res, 400, 'INVALID_USER', 'Usuario inválido');
         const target = await requireCommunityMember(targetId);
         if (target.error) {
             return communityError(res, target.status, 'MEMBER_NOT_FOUND', 'El jugador debe ser un miembro del servidor');
@@ -10572,7 +10590,7 @@ app.post('/api/community/parties/:id/invite', requireCommunityService, async (re
         partyWebSocket?.broadcast(req.params.id, { type: 'party.updated', party });
         return res.json({ party, requestId: res.locals.communityRequestId });
     } catch (error) {
-        return communityServiceFailure(res, error, 'PARTY_INVITE_FAILED', 'No se pudo aÃ±adir al jugador');
+        return communityServiceFailure(res, error, 'PARTY_INVITE_FAILED', 'No se pudo añadir al jugador');
     }
 });
 
@@ -10614,7 +10632,7 @@ app.post('/api/community/parties/:id/action', requireCommunityService, async (re
         partyWebSocket?.broadcast(req.params.id, { type: 'party.updated', party: result.party });
         return res.json({ ...result, requestId: res.locals.communityRequestId });
     } catch (error) {
-        return communityServiceFailure(res, error, 'PARTY_ACTION_FAILED', 'No se pudo aplicar la acciÃ³n');
+        return communityServiceFailure(res, error, 'PARTY_ACTION_FAILED', 'No se pudo aplicar la acción');
     }
 });
 
@@ -10713,7 +10731,7 @@ function attachNextPanelWithTimeout(app) {
         attachNextPanel(app),
         new Promise((_, reject) => {
             setTimeout(
-                () => reject(new Error(`Next.js prepare superÃ³ ${NEXT_PANEL_PREPARE_TIMEOUT_MS}ms`)),
+                () => reject(new Error(`Next.js prepare superó ${NEXT_PANEL_PREPARE_TIMEOUT_MS}ms`)),
                 NEXT_PANEL_PREPARE_TIMEOUT_MS
             );
         })
@@ -10724,29 +10742,29 @@ async function startWebServer() {
     communityEventBus.startCleanup();
     server = app.listen(PORT, BIND_HOST, () => {
         const bindLabel = BIND_HOST === '0.0.0.0' ? 'todas las interfaces' : BIND_HOST;
-        console.log(`ðŸŒ Panel web iniciado en http://${bindLabel}:${PORT}`);
+        console.log(`🌐 Panel web iniciado en http://${bindLabel}:${PORT}`);
         ownerBotManager.initOwnerBots().catch((error) => {
-            console.warn('âš ï¸ No se pudieron iniciar bots auxiliares:', error?.message || error);
+            console.warn('⚠️ No se pudieron iniciar bots auxiliares:', error?.message || error);
         });
         const push = buildStreamPushStatus();
         if (push.publicOriginConfigured) {
-            console.log('ðŸ“¡ Directos push (HTTPS):');
-            if (push.twitch.configured) console.log(`   Twitch EventSub â†’ ${push.twitch.callbackUrl}`);
-            if (push.youtube.configured) console.log(`   YouTube WebSub â†’ ${push.youtube.callbackUrl}`);
-            if (push.feed.configured) console.log(`   Feed WebSub (TikTok/custom) â†’ ${push.feed.callbackUrl}`);
+            console.log('📡 Directos push (HTTPS):');
+            if (push.twitch.configured) console.log(`   Twitch EventSub → ${push.twitch.callbackUrl}`);
+            if (push.youtube.configured) console.log(`   YouTube WebSub → ${push.youtube.callbackUrl}`);
+            if (push.feed.configured) console.log(`   Feed WebSub (TikTok/custom) → ${push.feed.callbackUrl}`);
         } else {
-            console.log('â„¹ï¸ Directos instantÃ¡neos: configura WEB_PUBLIC_ORIGIN=https://tu-dominio en .env');
+            console.log('ℹ️ Directos instantáneos: configura WEB_PUBLIC_ORIGIN=https://tu-dominio en .env');
         }
     }).on('error', (error) => {
         if (error.code === 'EADDRINUSE') {
-            console.error(`âŒ Error: El puerto ${PORT} ya estÃ¡ en uso`);
-            console.log('ðŸ’¡ Soluciones:');
+            console.error(`❌ Error: El puerto ${PORT} ya está en uso`);
+            console.log('💡 Soluciones:');
             console.log('   1. Cambia el puerto en .env: WEB_PORT=3001');
-            console.log('   2. O detÃ©n el proceso que usa el puerto');
+            console.log('   2. O detén el proceso que usa el puerto');
             console.log('   3. O deshabilita el panel: WEB_ENABLED=false');
-            console.log('\nâš ï¸  El bot continuarÃ¡ funcionando sin el panel web.');
+            console.log('\n⚠️  El bot continuará funcionando sin el panel web.');
         } else {
-            console.error('âŒ Error iniciando panel web:', error);
+            console.error('❌ Error iniciando panel web:', error);
         }
     });
     partyWebSocket = attachPartyWebSocket(server, eyedParty);
@@ -10755,10 +10773,10 @@ async function startWebServer() {
 
     try {
         await attachNextPanelWithTimeout(app);
-        console.log('âœ… Panel Next.js montado correctamente');
+        console.log('✅ Panel Next.js montado correctamente');
     } catch (error) {
-        console.error('âŒ No se pudo montar el panel Next.js:', error?.message || error);
-        console.warn('âš ï¸ /health y /api siguen activos. Revisa el build del panel (web/panel).');
+        console.error('❌ No se pudo montar el panel Next.js:', error?.message || error);
+        console.warn('⚠️ /health y /api siguen activos. Revisa el build del panel (web/panel).');
     }
 }
 
