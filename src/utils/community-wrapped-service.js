@@ -1,7 +1,7 @@
 const defaultStore = require('./community-stats-store');
 const defaultLevelingStore = require('./leveling-store');
 
-const WRAPPED_SCHEMA_VERSION = 7;
+const WRAPPED_SCHEMA_VERSION = 8;
 const DEFAULT_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_BATCH_SIZE = 25;
 const WRAPPED_OPENS_MONTH = 12;
@@ -219,21 +219,22 @@ async function buildFeaturedMembers(guild, annualXp, limit = 5) {
 
 async function buildUserAchievements(guildId, userId) {
     try {
-        // Lectura directa: evita evaluateUser completo en cada Wrapped.
+        // Mismos desbloqueos que /achievements del portal (tabla achievement_unlocks).
         const db = require('./database');
         const rows = await db.query(
-            `SELECT u.achievement_id, u.unlocked_at, d.title, d.description
+            `SELECT u.achievement_id, u.unlocked_at, d.title, d.description, d.reward_coins
              FROM achievement_unlocks u
-             LEFT JOIN achievement_definitions d ON d.achievement_id = u.achievement_id
-             WHERE u.guild_id = ? AND u.user_id = ?
+             INNER JOIN achievement_definitions d ON d.achievement_id = u.achievement_id
+             WHERE u.guild_id = ? AND u.user_id = ? AND d.enabled = TRUE
              ORDER BY u.unlocked_at DESC
-             LIMIT 8`,
+             LIMIT 12`,
             [String(guildId), String(userId)]
         );
         return (rows || []).map((row) => ({
             id: String(row.achievement_id),
             title: row.title || String(row.achievement_id),
             description: row.description || '',
+            rewardXp: Math.max(0, Number.parseInt(row.reward_coins || 0, 10) || 0),
             unlockedAt: row.unlocked_at ? new Date(row.unlocked_at).toISOString() : null
         }));
     } catch {
@@ -371,8 +372,8 @@ function createWrappedService(options = {}) {
             },
             achievements,
             achievementsCopy: achievements.length
-                ? `Desbloqueaste ${achievements.length} logro${achievements.length === 1 ? '' : 's'}; la comunidad también avanzó juntas este ${year}.`
-                : 'Sigue participando para desbloquear logros junto a la comunidad.',
+                ? `Llevas ${achievements.length} logro${achievements.length === 1 ? '' : 's'} desbloqueado${achievements.length === 1 ? '' : 's'} en tu perfil.`
+                : 'Todavía no tienes logros desbloqueados en el perfil. Sigue participando.',
             summary: {
                 yourMessages: period.messages,
                 serverMessages: community.messages,
@@ -431,8 +432,13 @@ function createWrappedService(options = {}) {
             if (cached && cached.expiresAt > Date.now() && isCurrentSnapshot({ ...cached.value, finalized: true })) {
                 return cached.value;
             }
-            // Cache hit laxo: schema v7+ con story basta para el año en curso.
-            if (cached && cached.expiresAt > Date.now() && cached.value?.story) {
+            // Cache hit laxo: misma schema + story.
+            if (
+                cached
+                && cached.expiresAt > Date.now()
+                && cached.value?.story
+                && cached.value?.schemaVersion === WRAPPED_SCHEMA_VERSION
+            ) {
                 return cached.value;
             }
         }
