@@ -90,23 +90,93 @@ function resolveWrappedSeason(settings, timezone, now = new Date(), dateKey = de
     };
 }
 
-function collectLiveGames(guild) {
-    const counts = new Map();
-    const presences = guild?.presences?.cache;
-    if (!presences) return [];
-    for (const presence of presences.values()) {
-        for (const activity of presence.activities || []) {
-            // 0 = Playing in discord.js
-            if (Number(activity?.type) !== 0) continue;
-            const name = String(activity.name || '').trim();
-            if (!name || name.length > 64) continue;
-            counts.set(name, (counts.get(name) || 0) + 1);
-        }
+const COMMUNITY_GAME_ROLES = Object.freeze([
+    { key: 'minecraft', label: 'Minecraft', names: ['minecraft'], icon: '/wrapped/games/minecraft.png' },
+    { key: 'valorant', label: 'Valorant', names: ['valorant'], icon: '/wrapped/games/valorant.png' },
+    { key: 'league', label: 'League of Legends', names: ['league of legends', 'league', 'lol'], icon: '/wrapped/games/league_of_legends.png' },
+    { key: 'roblox', label: 'Roblox', names: ['roblox'], icon: '/wrapped/games/roblox.png' },
+    { key: 'cs2', label: 'Counter-Strike', names: ['counter-strike', 'counter strike', 'cs2', 'cs'], icon: '/wrapped/games/counter_strike.png' }
+]);
+
+function normalizeRoleName(value) {
+    return String(value || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim()
+        .toLowerCase();
+}
+
+async function collectCommunityGames(guild, guildId, year, userId) {
+    const byKey = new Map();
+
+    // Roles de juegos del servidor (onboarding EyedBot), no presencia Discord "ahora".
+    for (const def of COMMUNITY_GAME_ROLES) {
+        const role = guild?.roles?.cache?.find((entry) => (
+            def.names.includes(normalizeRoleName(entry.name))
+        )) || null;
+        if (!role) continue;
+        const humans = [...role.members.values()].filter((member) => !member.user?.bot);
+        if (!humans.length) continue;
+        byKey.set(def.key, {
+            key: def.key,
+            name: def.label,
+            icon: def.icon,
+            members: humans.length,
+            sessions: 0,
+            mine: humans.some((member) => String(member.id) === String(userId)),
+            source: 'role'
+        });
     }
-    return [...counts.entries()]
-        .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0], 'es'))
+
+    // Minijuegos EyedBot (party) del año.
+    try {
+        const db = require('./database');
+        const rows = await db.query(
+            `SELECT game_type, COUNT(*) AS sessions
+             FROM community_party_sessions
+             WHERE guild_id = ?
+               AND created_at >= ?
+               AND created_at < ?
+             GROUP BY game_type`,
+            [
+                String(guildId),
+                `${Number(year)}-01-01 00:00:00.000`,
+                `${Number(year) + 1}-01-01 00:00:00.000`
+            ]
+        );
+        for (const row of rows || []) {
+            const type = String(row.game_type || '').toLowerCase();
+            if (!type) continue;
+            const key = `party-${type}`;
+            const label = type === 'trivia' ? 'Trivia EyedBot' : type === 'dice' ? 'Dados EyedBot' : `Party ${type}`;
+            const sessions = Math.max(0, Number.parseInt(row.sessions, 10) || 0);
+            if (!sessions) continue;
+            byKey.set(key, {
+                key,
+                name: label,
+                icon: null,
+                members: 0,
+                sessions,
+                mine: false,
+                source: 'party'
+            });
+        }
+    } catch {
+        // Sin tabla/party aún: se mantienen solo roles.
+    }
+
+    return [...byKey.values()]
+        .map((game) => ({
+            ...game,
+            score: (game.members * 10) + (game.sessions * 3) + (game.mine ? 8 : 0)
+        }))
+        .sort((left, right) => (
+            right.score - left.score
+            || right.members - left.members
+            || left.name.localeCompare(right.name, 'es')
+        ))
         .slice(0, 6)
-        .map(([name, players]) => ({ name, players }));
+        .map(({ score, ...game }) => game);
 }
 
 async function buildFeaturedMembers(guild, annualXp, limit = 5) {
@@ -186,12 +256,16 @@ function createWrappedService(options = {}) {
         const voiceHours = Math.round((period.voiceSeconds / 3600) * 10) / 10;
         const communityVoiceHours = Math.round((community.voiceSeconds / 3600) * 10) / 10;
 
-        const [featuredMembers, achievements] = await Promise.all([
+        const [featuredMembers, achievements, games] = await Promise.all([
             buildFeaturedMembers(guild, annualXp, 5),
-            buildUserAchievements(guildId, userId)
+            buildUserAchievements(guildId, userId),
+            collectCommunityGames(guild, guildId, year, userId)
         ]);
-        const games = collectLiveGames(guild);
-        const favoriteGame = games[0]?.name || null;
+        const favoriteGame = (
+            games.find((game) => game.mine)?.name
+            || games[0]?.name
+            || null
+        );
 
         const highlights = [];
         if (lifetimeLevel > 0) {
@@ -210,7 +284,7 @@ function createWrappedService(options = {}) {
             highlights.push(`Quedaste #${rank} del ranking anual por XP entre miembros humanos.`);
         }
         if (favoriteGame) {
-            highlights.push(`En la comunidad se ve mucho ${favoriteGame}.`);
+            highlights.push(`${favoriteGame} destaca entre los juegos de la comunidad este año.`);
         }
 
         const story = {
@@ -230,7 +304,15 @@ function createWrappedService(options = {}) {
                     : 'Todavía no hay tiempo de voz registrado este año.'
             },
             featuredMembers,
-            games,
+            games: games.map((game) => ({
+                key: game.key,
+                name: game.name,
+                icon: game.icon,
+                members: game.members,
+                sessions: game.sessions,
+                mine: Boolean(game.mine),
+                source: game.source
+            })),
             favoriteGame,
             growth: {
                 memberCount: Number(guild?.memberCount) || 0,
