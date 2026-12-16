@@ -4,7 +4,8 @@ const { WebSocketServer, WebSocket } = require('ws');
 const WS_PATH = '/api/community/rooms-ws';
 const HEARTBEAT_MS = 30_000;
 const TICKET_TTL_MS = 60_000;
-const STALE_MS = 20_000;
+/** Alineado con presencia HTTP (~45s): evita que peers “parpadeen” si hay microcortes de WS. */
+const STALE_MS = 45_000;
 const MESSAGE_WINDOW_MS = 2_000;
 const MESSAGE_LIMIT = 40;
 
