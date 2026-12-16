@@ -3215,18 +3215,26 @@ app.get('/api/owner/voice-monitor/guilds/:guildId/channels', requireOwner, async
         const channels = [...guild.channels.cache.values()]
             .filter((channel) => channel.type === ChannelType.GuildVoice || channel.type === ChannelType.GuildStageVoice)
             .map((channel) => {
-                const humans = [...(channel.members?.values?.() || [])].filter((m) => !m.user?.bot).length;
+                // El panel formatea: `${name} (${memberCount} conectado/s)`
+                const memberCount = Number(channel.members?.size || 0);
                 return {
                     id: channel.id,
                     name: channel.name,
                     type: channel.type === ChannelType.GuildStageVoice ? 'stage' : 'voice',
                     userLimit: channel.userLimit || 0,
-                    members: humans,
+                    memberCount,
+                    members: memberCount,
                     botConnected: botVoiceChannelId === String(channel.id),
                     ttsSession: ttsActive && botVoiceChannelId === String(channel.id)
                 };
             })
-            .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
+            .sort((a, b) => {
+                // Canales con gente primero; luego el del bot/TTS; luego nombre.
+                const aScore = (a.memberCount > 0 ? 2 : 0) + (a.botConnected ? 1 : 0);
+                const bScore = (b.memberCount > 0 ? 2 : 0) + (b.botConnected ? 1 : 0);
+                if (bScore !== aScore) return bScore - aScore;
+                return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
+            });
         return res.json({
             channels,
             botVoiceChannelId: botVoiceChannelId || null,
