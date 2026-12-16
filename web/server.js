@@ -66,6 +66,10 @@ const { createPartyService, PartyError } = require('../src/utils/eyed-party-serv
 const { createCommunityShopService, CommunityShopError } = require('../src/utils/community-shop-service');
 const { attachPartyWebSocket } = require('../src/utils/eyed-party-websocket');
 const { attachRoomsWebSocket, createRoomsTicket } = require('../src/utils/eyed-rooms-websocket');
+const { createVoiceMonitor } = require('../src/utils/voice-monitor');
+const { attachVoiceMonitorWebSocket } = require('../src/utils/voice-monitor-websocket');
+const voiceMonitor = createVoiceMonitor();
+let voiceMonitorWebSocket = null;
 const {
     communityEventBus,
     HEARTBEAT_MS,
@@ -3171,6 +3175,108 @@ app.post('/api/owner/panel-mode', requireAuth, (req, res) => {
         ownerModeEnabled: enabled,
         isOwner: enabled
     });
+});
+
+app.get('/api/owner/voice-monitor/guilds', requireOwner, (req, res) => {
+    try {
+        const client = getBotClient();
+        if (!client?.isReady?.()) {
+            return res.status(503).json({ error: 'El bot aún no está conectado a Discord.' });
+        }
+        const guilds = [...client.guilds.cache.values()]
+            .map((guild) => ({ id: guild.id, name: guild.name }))
+            .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
+        return res.json({ guilds });
+    } catch (error) {
+        console.error('Error listando guilds del monitor de voz:', error);
+        return res.status(500).json({ error: 'No se pudieron cargar los servidores.' });
+    }
+});
+
+app.get('/api/owner/voice-monitor/guilds/:guildId/channels', requireOwner, async (req, res) => {
+    try {
+        const client = getBotClient();
+        if (!client?.isReady?.()) {
+            return res.status(503).json({ error: 'El bot aún no está conectado a Discord.' });
+        }
+        const guildId = String(req.params.guildId || '').trim();
+        let guild = client.guilds.cache.get(guildId);
+        if (!guild) guild = await client.guilds.fetch(guildId).catch(() => null);
+        if (!guild) return res.status(404).json({ error: 'Servidor no encontrado.' });
+        await guild.channels.fetch().catch(() => null);
+        const channels = [...guild.channels.cache.values()]
+            .filter((channel) => channel.type === ChannelType.GuildVoice || channel.type === ChannelType.GuildStageVoice)
+            .map((channel) => ({
+                id: channel.id,
+                name: channel.name,
+                type: channel.type === ChannelType.GuildStageVoice ? 'stage' : 'voice',
+                userLimit: channel.userLimit || 0,
+                members: channel.members?.size || 0
+            }))
+            .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
+        return res.json({ channels });
+    } catch (error) {
+        console.error('Error listando canales del monitor de voz:', error);
+        return res.status(500).json({ error: 'No se pudieron cargar los canales.' });
+    }
+});
+
+app.post('/api/owner/voice-monitor/start', requireOwner, async (req, res) => {
+    try {
+        const client = getBotClient();
+        if (!client?.isReady?.()) {
+            return res.status(503).json({ error: 'El bot aún no está conectado a Discord.' });
+        }
+        const guildId = String(req.body?.guildId || '').trim();
+        const channelId = String(req.body?.channelId || '').trim();
+        const consented = req.body?.consented === true;
+        const status = voiceMonitor.getStatus();
+        if (status.active && status.guildId === guildId && status.channelId === channelId) {
+            return res.json(status);
+        }
+        const next = await voiceMonitor.start(client, { guildId, channelId, consented });
+        return res.json(next);
+    } catch (error) {
+        console.error('Error iniciando monitor de voz:', error);
+        return res.status(400).json({ error: error?.message || 'No se pudo iniciar el monitor de voz.' });
+    }
+});
+
+app.post('/api/owner/voice-monitor/stop', requireOwner, async (req, res) => {
+    try {
+        await voiceMonitor.stop('panel_stop');
+        return res.json({ active: false, stopped: true });
+    } catch (error) {
+        console.error('Error deteniendo monitor de voz:', error);
+        return res.status(500).json({ error: error?.message || 'No se pudo detener el monitor.' });
+    }
+});
+
+app.post('/api/owner/voice-monitor/self-deafen', requireOwner, async (req, res) => {
+    try {
+        const selfDeaf = req.body?.selfDeaf === true;
+        const status = await voiceMonitor.setSelfDeaf(selfDeaf);
+        return res.json(status);
+    } catch (error) {
+        console.error('Error cambiando deafen del monitor:', error);
+        return res.status(400).json({ error: error?.message || 'No se pudo cambiar el estado de voz.' });
+    }
+});
+
+app.get('/api/owner/voice-monitor/ws-ticket', requireOwner, (req, res) => {
+    try {
+        if (!voiceMonitorWebSocket) {
+            return res.status(503).json({ error: 'WebSocket del monitor no está listo.' });
+        }
+        if (!voiceMonitor.getStatus().active) {
+            return res.status(409).json({ error: 'No hay un monitor de voz activo.' });
+        }
+        const ticket = voiceMonitorWebSocket.issueTicket(req.session.user.id);
+        return res.json({ ticket });
+    } catch (error) {
+        console.error('Error emitiendo ticket del monitor de voz:', error);
+        return res.status(500).json({ error: 'No se pudo emitir el ticket de audio.' });
+    }
 });
 
 app.get('/api/billing/plan', requireAuth, async (req, res) => {
@@ -10645,6 +10751,7 @@ async function startWebServer() {
     });
     partyWebSocket = attachPartyWebSocket(server, eyedParty);
     roomsWebSocket = attachRoomsWebSocket(server);
+    voiceMonitorWebSocket = attachVoiceMonitorWebSocket(server, voiceMonitor);
 
     try {
         await attachNextPanelWithTimeout(app);
