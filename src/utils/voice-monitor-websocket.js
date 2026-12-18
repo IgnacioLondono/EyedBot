@@ -3,6 +3,8 @@ const { WebSocket, WebSocketServer } = require('ws');
 
 const WS_PATH = '/api/owner/voice-monitor/audio';
 const TICKET_TTL_MS = 30_000;
+/** Margen para reconectar tras minimizar / cambio de red en el celular. */
+const LISTENER_GRACE_MS = 45_000;
 /** Con varios hablantes los ráfagas de PCM crecen rápido; 2.5 MiB da margen sin bloquear el event loop. */
 const MAX_BUFFERED_AUDIO_BYTES = 2560 * 1024;
 const SOFT_BUFFERED_AUDIO_BYTES = 1800 * 1024;
@@ -10,6 +12,26 @@ const SOFT_BUFFERED_AUDIO_BYTES = 1800 * 1024;
 function attachVoiceMonitorWebSocket(httpServer, voiceMonitor) {
     const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
     const tickets = new Map();
+    let stopGraceTimer = null;
+
+    function clearStopGrace() {
+        if (stopGraceTimer) {
+            clearTimeout(stopGraceTimer);
+            stopGraceTimer = null;
+        }
+    }
+
+    function scheduleStopWhenNoListeners() {
+        clearStopGrace();
+        stopGraceTimer = setTimeout(() => {
+            stopGraceTimer = null;
+            const hasOpen = [...wss.clients].some((client) => client.readyState === WebSocket.OPEN);
+            if (!hasOpen) {
+                void voiceMonitor.stop('panel_disconnected');
+            }
+        }, LISTENER_GRACE_MS);
+        stopGraceTimer.unref?.();
+    }
 
     function issueTicket(userId) {
         const now = Date.now();
@@ -68,6 +90,7 @@ function attachVoiceMonitorWebSocket(httpServer, voiceMonitor) {
     });
 
     wss.on('connection', (client) => {
+        clearStopGrace();
         let dropToggle = false;
         const detach = voiceMonitor.addListener((payload, binary) => {
             if (client.readyState !== WebSocket.OPEN) return;
@@ -83,17 +106,22 @@ function attachVoiceMonitorWebSocket(httpServer, voiceMonitor) {
             client.send(payload, { binary });
         });
         client.send(JSON.stringify({ type: 'ready', ...voiceMonitor.getStatus() }));
-        client.once('close', () => {
+
+        const onGone = () => {
             detach();
-            void voiceMonitor.stop('panel_disconnected');
-        });
-        client.once('error', () => {
-            detach();
-            void voiceMonitor.stop('panel_disconnected');
-        });
+            scheduleStopWhenNoListeners();
+        };
+        client.once('close', onGone);
+        client.once('error', onGone);
     });
 
-    return { issueTicket, close: () => wss.close() };
+    return {
+        issueTicket,
+        close: () => {
+            clearStopGrace();
+            wss.close();
+        }
+    };
 }
 
 module.exports = { WS_PATH, attachVoiceMonitorWebSocket };

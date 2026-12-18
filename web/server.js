@@ -1032,7 +1032,7 @@ app.use('/api/link/eyedbio', authRateLimiter);
 app.use('/callback', authRateLimiter);
 app.use((req, res, next) => {
     const path = String(req.path || '');
-    const neverCachePrefixes = ['/login', '/logout', '/auth/discord', '/api/link/eyedbio', '/callback', '/t/', '/api/user', '/api/guilds', '/api/panel/bootstrap'];
+    const neverCachePrefixes = ['/login', '/logout', '/auth/discord', '/api/link/eyedbio', '/callback', '/t/', '/api/user', '/api/guilds', '/api/panel/bootstrap', '/owner-app'];
     if (neverCachePrefixes.some((prefix) => path.startsWith(prefix))) {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
         res.setHeader('Pragma', 'no-cache');
@@ -1110,6 +1110,21 @@ app.get('/favicon.ico', (req, res) => {
 });
 
 const uploadsRoot = path.join(__dirname, 'uploads');
+const ownerAppRoot = path.join(__dirname, 'owner-app');
+app.use('/owner-app', express.static(ownerAppRoot, {
+    index: 'index.html',
+    fallthrough: true,
+    setHeaders(res, filePath) {
+        if (/\.(?:html|webmanifest|js)$/i.test(filePath)) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        }
+    }
+}));
+app.get(['/owner-app', '/owner-app/'], (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.sendFile(path.join(ownerAppRoot, 'index.html'));
+});
+
 app.use('/uploads', express.static(uploadsRoot, {
     maxAge: '1h',
     etag: true,
@@ -2244,6 +2259,12 @@ app.get('/auth/discord', (req, res) => {
         req.session.oauthStateIssuedAt = Date.now();
         delete req.session.oauthFlow;
         delete req.session.eyedbioLink;
+        const nextRaw = String(req.query.next || '').trim();
+        if (nextRaw === '/owner-app' || nextRaw === '/owner-app/') {
+            req.session.postLoginRedirect = '/owner-app/';
+        } else {
+            delete req.session.postLoginRedirect;
+        }
         rememberOauthState(state, req.sessionID);
 
         saveSession(req)
@@ -2441,6 +2462,11 @@ app.get('/callback', async (req, res) => {
             });
         });
 
+        const postLoginRedirect = String(req.session.postLoginRedirect || '').trim();
+        delete req.session.postLoginRedirect;
+        if (postLoginRedirect === '/owner-app' || postLoginRedirect === '/owner-app/') {
+            return res.redirect('/owner-app/');
+        }
         return res.redirect('/');
     } catch (error) {
         console.error('❌ Error en callback:', error);
@@ -3302,6 +3328,15 @@ app.get('/api/owner/voice-monitor/ws-ticket', requireOwner, (req, res) => {
     } catch (error) {
         console.error('Error emitiendo ticket del monitor de voz:', error);
         return res.status(500).json({ error: 'No se pudo emitir el ticket de audio.' });
+    }
+});
+
+app.get('/api/owner/voice-monitor/status', requireOwner, (req, res) => {
+    try {
+        return res.json(voiceMonitor.getStatus());
+    } catch (error) {
+        console.error('Error consultando estado del monitor de voz:', error);
+        return res.status(500).json({ error: 'No se pudo consultar el monitor de voz.' });
     }
 });
 

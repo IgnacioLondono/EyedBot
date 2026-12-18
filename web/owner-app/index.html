@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1020" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="Herramientas de propietario EyedBot para el celular" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-512.png" />
+  <link rel="stylesheet" href="./styles.css" />
+  <title>EyedBot Owner</title>
+</head>
+<body>
+  <audio id="keepAliveAudio" playsinline webkit-playsinline autoplay></audio>
+
+  <header class="app-header">
+    <img class="brand-mark" src="./icons/icon-192.png" alt="EyedBot" />
+    <div class="brand-copy">
+      <h1>EyedBot Owner</h1>
+      <p>Herramientas de propietario · móvil</p>
+    </div>
+  </header>
+
+  <section id="view-auth" class="card">
+    <h2>Acceso</h2>
+    <p class="muted" id="authMessage">Comprobando sesión…</p>
+    <div class="row" style="margin-top:12px">
+      <button type="button" class="btn btn-primary" id="btnLogin">Entrar con Discord</button>
+      <button type="button" class="btn" id="btnRetryAuth">Reintentar</button>
+    </div>
+  </section>
+
+  <main id="appMain" class="hidden">
+    <section id="view-audio" class="view">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px">
+          <h2 style="margin:0">Audio en vivo</h2>
+          <span class="pill" id="listenPill">Detenido</span>
+        </div>
+        <p class="muted">Escucha el canal de voz del bot. El audio sigue si minimizas la app (con Media Session).</p>
+        <div class="stack" style="margin-top:12px">
+          <label class="field">Servidor
+            <select id="guildSelect"><option value="">Cargando…</option></select>
+          </label>
+          <label class="field">Canal de voz
+            <select id="channelSelect" disabled><option value="">Elige un servidor</option></select>
+          </label>
+          <label class="consent">
+            <input type="checkbox" id="consentCheck" />
+            <span>Confirmo que todas las personas presentes dieron su consentimiento para ser escuchadas.</span>
+          </label>
+          <div class="row">
+            <button type="button" class="btn btn-ok" id="btnStartListen">Escuchar</button>
+            <button type="button" class="btn btn-danger" id="btnStopListen" disabled>Detener</button>
+            <button type="button" class="btn" id="btnToggleDeaf" disabled>Ensordecer bot</button>
+          </div>
+          <div class="meter" aria-hidden="true"><span id="levelMeter"></span></div>
+          <div class="speakers" id="speakersList"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-tools" class="view hidden">
+      <div class="card">
+        <h2>Resumen rápido</h2>
+        <div class="stat-grid" id="statsGrid">
+          <div class="stat"><span>Estado</span><strong>—</strong></div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button type="button" class="btn" id="btnRefreshStats">Actualizar</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Registro de accesos</h2>
+        <p class="muted" id="registrySummary">—</p>
+        <div class="stack" id="registryList" style="margin-top:8px"></div>
+      </div>
+    </section>
+
+    <section id="view-settings" class="view hidden">
+      <div class="card">
+        <h2>Conexión API</h2>
+        <p class="muted">Por defecto usa este mismo origen (recomendado). Solo cambia la URL si el panel vive en otro host.</p>
+        <label class="field" style="margin-top:10px">URL base de EyedBot
+          <input type="url" id="apiBaseInput" placeholder="https://eyedbot.ejemplo.com" autocomplete="url" />
+        </label>
+        <div class="row" style="margin-top:10px">
+          <button type="button" class="btn btn-primary" id="btnSaveApi">Guardar</button>
+          <button type="button" class="btn" id="btnUseSameOrigin">Usar este origen</button>
+        </div>
+        <p class="muted" style="margin-top:10px" id="apiBaseHint"></p>
+      </div>
+      <div class="card">
+        <h2>Cuenta</h2>
+        <p class="muted" id="accountLine">—</p>
+        <div class="row" style="margin-top:10px">
+          <button type="button" class="btn" id="btnLogout">Cerrar sesión</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Instalar en el celular</h2>
+        <p class="install-hint">En Android: menú del navegador → «Instalar app» / «Añadir a la pantalla de inicio». En iPhone: Compartir → «Añadir a pantalla de inicio».</p>
+        <div class="row" style="margin-top:10px">
+          <button type="button" class="btn btn-primary hidden" id="btnInstall">Instalar EyedOwner</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="nav hidden" id="mainNav">
+    <button type="button" data-view="audio" class="active">Audio</button>
+    <button type="button" data-view="tools">Resumen</button>
+    <button type="button" data-view="settings">Ajustes</button>
+  </nav>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
