@@ -53,20 +53,23 @@ function attachVoiceMonitorWebSocket(httpServer, voiceMonitor) {
         }
         if (parsed.pathname !== WS_PATH) return;
 
+        // App nativa (OkHttp) a menudo no envía Origin; el ticket ya autentica.
         const origin = request.headers.origin;
         const expectedHost = String(request.headers.host || '').toLowerCase();
-        let originMatches = false;
-        try {
-            const parsedOrigin = new URL(origin);
-            originMatches = ['http:', 'https:'].includes(parsedOrigin.protocol)
-                && parsedOrigin.host.toLowerCase() === expectedHost;
-        } catch {
-            originMatches = false;
-        }
-        if (!originMatches) {
-            socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-            socket.destroy();
-            return;
+        if (origin) {
+            let originMatches = false;
+            try {
+                const parsedOrigin = new URL(origin);
+                originMatches = ['http:', 'https:'].includes(parsedOrigin.protocol)
+                    && parsedOrigin.host.toLowerCase() === expectedHost;
+            } catch {
+                originMatches = false;
+            }
+            if (!originMatches) {
+                socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+                socket.destroy();
+                return;
+            }
         }
 
         const ticket = String(parsed.searchParams.get('ticket') || '');

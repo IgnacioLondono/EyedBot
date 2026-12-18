@@ -166,8 +166,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .putExtra(VoiceMonitorService.EXTRA_GUILD_ID, s.selectedGuildId)
             .putExtra(VoiceMonitorService.EXTRA_CHANNEL_ID, s.selectedChannelId)
             .putExtra(VoiceMonitorService.EXTRA_CHANNEL_NAME, channelName)
-        getApplication<Application>().startForegroundService(intent)
-        _state.update { it.copy(listening = true, message = "Escuchando en vivo") }
+        try {
+            getApplication<Application>().startForegroundService(intent)
+            _state.update { it.copy(listening = true, message = "Escuchando · sigue en segundo plano") }
+        } catch (e: Exception) {
+            _state.update { it.copy(listening = false, message = e.message ?: "No se pudo iniciar el audio") }
+        }
     }
 
     fun stopListening() {

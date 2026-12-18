@@ -53,8 +53,11 @@ export const getBillingStatus = () => apiFetch<BillingStatus>("/api/billing/stat
 
 export const getBillingPlan = () => apiFetch<BillingPlan>("/api/billing/plan");
 
-export const createCheckoutSession = () =>
-  apiFetch<CheckoutSessionResponse>("/api/billing/checkout-session", { method: "POST" });
+export const createCheckoutSession = (plan: "monthly" | "lifetime" = "monthly") =>
+  apiFetch<CheckoutSessionResponse>("/api/billing/checkout-session", {
+    method: "POST",
+    body: { plan },
+  });
 
 export const createBillingPortal = () =>
   apiFetch<BillingPortalResponse>("/api/billing/portal", { method: "POST" });
@@ -120,6 +123,18 @@ export type OwnerBotSummary = {
 export const getOwnerBots = () => apiFetch<{ bots: OwnerBotSummary[] }>("/api/admin/bots");
 
 export const getMyBots = () => apiFetch<{ bots: OwnerBotSummary[] }>("/api/user/my-bots");
+
+export const updateMyBotProfile = (botId: string, body: { description?: string }) =>
+  apiFetch<{ bot: OwnerBotSummary }>(`/api/user/my-bots/${encodeURIComponent(botId)}/profile`, {
+    method: "POST",
+    body,
+  });
+
+export const updateMyBotAvatar = (botId: string, form: FormData) =>
+  apiForm<{ bot: OwnerBotSummary }>(`/api/user/my-bots/${encodeURIComponent(botId)}/avatar`, form);
+
+export const updateMyBotBanner = (botId: string, form: FormData) =>
+  apiForm<{ bot: OwnerBotSummary }>(`/api/user/my-bots/${encodeURIComponent(botId)}/banner`, form);
 
 export const createOwnerBot = (body: {
   label?: string;
@@ -244,6 +259,19 @@ export const unbanMember = (guildId: string, body: { userId: string; reason?: st
 export const moderateMember = (body: Record<string, unknown>) =>
   apiFetch("/api/moderate", { method: "POST", body });
 
+export const listTempRoles = (guildId: string) =>
+  apiFetch<{ assignments?: unknown[] }>(`/api/guild/${g(guildId)}/temp-roles`);
+
+export const assignTempRole = (
+  guildId: string,
+  body: { userId: string; roleId: string; days: number; reason?: string }
+) => apiFetch(`/api/guild/${g(guildId)}/temp-roles`, { method: "POST", body });
+
+export const revokeTempRole = (guildId: string, assignmentId: string) =>
+  apiFetch(`/api/guild/${g(guildId)}/temp-roles/${encodeURIComponent(assignmentId)}`, {
+    method: "DELETE",
+  });
+
 export const refreshPanelEmbeds = (guildId: string) =>
   apiFetch(`/api/guild/${g(guildId)}/panel-embeds-refresh`, { method: "POST" });
 
@@ -335,11 +363,74 @@ export const listGiveaways = (guildId: string, status?: string) => {
 export const createGiveaway = (guildId: string, body: Record<string, unknown>) =>
   apiFetch(`/api/guild/${g(guildId)}/giveaways/create`, { method: "POST", body });
 
-export const endGiveaway = (guildId: string, giveawayId: string) =>
-  apiFetch(`/api/guild/${g(guildId)}/giveaways/${encodeURIComponent(giveawayId)}/end`, { method: "POST" });
+export const updateGiveaway = (guildId: string, giveawayId: string, body: Record<string, unknown>) =>
+  apiFetch(`/api/guild/${g(guildId)}/giveaways/${encodeURIComponent(giveawayId)}`, { method: "POST", body });
 
-export const rerollGiveaway = (guildId: string, giveawayId: string) =>
-  apiFetch(`/api/guild/${g(guildId)}/giveaways/${encodeURIComponent(giveawayId)}/reroll`, { method: "POST" });
+export const uploadGiveawayImage = (guildId: string, file: File) => {
+  const form = new FormData();
+  form.append("imageFile", file);
+  return apiForm(`/api/guild/${g(guildId)}/giveaways/image`, form);
+};
+
+export const deleteGiveawayImage = (guildId: string, imageUrl: string) =>
+  apiFetch(`/api/guild/${g(guildId)}/giveaways/image`, { method: "DELETE", body: { imageUrl } });
+
+export const getGiveawayWheel = (guildId: string, giveawayId: string) =>
+  apiFetch<{ total: number; entries: Array<{ id: string; name: string }>; roster?: Array<Record<string, unknown>>; winners: string[]; requirements?: Record<string, unknown> }>(
+    `/api/guild/${g(guildId)}/giveaways/${encodeURIComponent(giveawayId)}/wheel`
+  );
+
+export const removeGiveawayEntry = (guildId: string, giveawayId: string, userId: string) =>
+  apiFetch<{ success: boolean; wheel?: { total?: number; entries?: Array<Record<string, unknown>>; roster?: Array<Record<string, unknown>>; winners?: string[]; requirements?: Record<string, unknown> } }>(
+    `/api/guild/${g(guildId)}/giveaways/${encodeURIComponent(giveawayId)}/entries/${encodeURIComponent(userId)}`,
+    { method: "DELETE" }
+  );
+
+export const publishGiveawayWheel = (guildId: string, giveawayId: string) =>
+  apiFetch(`/api/guild/${g(guildId)}/giveaways/${encodeURIComponent(giveawayId)}/wheel`, { method: "POST" });
+
+export const endGiveaway = (guildId: string, giveawayId: string, announce = true) =>
+  apiFetch<{ success: boolean; giveaway: { winners?: string[] }; wheel?: { total?: number; entries?: Array<{ id: string; name: string }>; winners?: string[] } }>(
+    `/api/guild/${g(guildId)}/giveaways/${encodeURIComponent(giveawayId)}/end`,
+    { method: "POST", body: { announce } }
+  );
+
+export const rerollGiveaway = (guildId: string, giveawayId: string, announce = true) =>
+  apiFetch<{ success: boolean; giveaway: { winners?: string[] }; wheel?: { total?: number; entries?: Array<{ id: string; name: string }>; winners?: string[] } }>(
+    `/api/guild/${g(guildId)}/giveaways/${encodeURIComponent(giveawayId)}/reroll`,
+    { method: "POST", body: { announce } }
+  );
+
+export const announceGiveaway = (guildId: string, giveawayId: string, reroll = false) =>
+  apiFetch(`/api/guild/${g(guildId)}/giveaways/${encodeURIComponent(giveawayId)}/announce`, {
+    method: "POST",
+    body: { reroll },
+  });
+
+export const testSpinGiveaway = (guildId: string, giveawayId: string) =>
+  apiFetch<{
+    success: boolean;
+    winners: string[];
+    wheel?: {
+      total?: number;
+      entries?: Array<{ id: string; name: string }>;
+      roster?: Array<Record<string, unknown>>;
+      winners?: string[];
+      requirements?: Record<string, unknown>;
+    };
+  }>(`/api/guild/${g(guildId)}/giveaways/${encodeURIComponent(giveawayId)}/test-spin`, { method: "POST" });
+
+export const expireClaimGiveaway = (guildId: string, giveawayId: string, force = false) =>
+  apiFetch<{ success: boolean; giveaway: Record<string, unknown> }>(
+    `/api/guild/${g(guildId)}/giveaways/${encodeURIComponent(giveawayId)}/expire-claim`,
+    { method: "POST", body: { force } }
+  );
+
+export const deleteGiveaway = (guildId: string, giveawayId: string, keepMessage = false) =>
+  apiFetch(`/api/guild/${g(guildId)}/giveaways/${encodeURIComponent(giveawayId)}`, {
+    method: "DELETE",
+    body: { keepMessage },
+  });
 
 export const listServerEvents = (guildId: string) =>
   apiFetch<{ events: Record<string, unknown>[] }>(`/api/guild/${g(guildId)}/server-events`);
@@ -429,6 +520,14 @@ export const saveLevelingConfig = (guildId: string, body: Record<string, unknown
 export const getLevelingLeaderboard = (guildId: string) =>
   apiFetch(`/api/guild/${g(guildId)}/leveling-leaderboard`);
 
+export const startLevelingBoost = (
+  guildId: string,
+  body: { multiplier: number; durationHours: number; channelId?: string; message?: string }
+) => apiFetch(`/api/guild/${g(guildId)}/leveling-boost`, { method: "POST", body: { action: "start", ...body } });
+
+export const stopLevelingBoost = (guildId: string) =>
+  apiFetch(`/api/guild/${g(guildId)}/leveling-boost`, { method: "POST", body: { action: "stop" } });
+
 // ─── Automation / security / voice / streams ────────────────────────
 
 export const getAntiRaidConfig = (guildId: string) =>
@@ -436,6 +535,15 @@ export const getAntiRaidConfig = (guildId: string) =>
 
 export const saveAntiRaidConfig = (guildId: string, body: Record<string, unknown>) =>
   apiFetch(`/api/guild/${g(guildId)}/anti-raid-config`, { method: "POST", body });
+
+export const setAntiRaidLockdown = (guildId: string, body: { enable: boolean }) =>
+  apiFetch(`/api/guild/${g(guildId)}/anti-raid-lockdown`, { method: "POST", body });
+
+export const runAntiRaidBotCheck = (guildId: string) =>
+  apiFetch(`/api/guild/${g(guildId)}/anti-raid-check`);
+
+export const runAntiRaidUserScan = (guildId: string) =>
+  apiFetch(`/api/guild/${g(guildId)}/anti-raid-scan`);
 
 export const getTempVoiceConfig = (guildId: string) =>
   apiFetch(`/api/guild/${g(guildId)}/temp-voice-config`);

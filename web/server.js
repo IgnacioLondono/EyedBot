@@ -9290,6 +9290,82 @@ app.post('/api/guild/:guildId/unban', requireAuth, async (req, res) => {
     }
 });
 
+const tempRolesService = require('../src/utils/temp-roles-service');
+
+app.get('/api/guild/:guildId/temp-roles', requireAuth, async (req, res) => {
+    try {
+        const guildId = String(req.params.guildId || '').trim();
+        if (!guildId) return res.status(400).json({ error: 'Falta guildId' });
+        const guilds = await syncSessionGuilds(req, { force: false });
+        if (!isOwnerUser(req.session?.user) && !sessionGuildAllowsManagement(guilds, guildId)) {
+            return res.status(403).json({ error: 'No tienes permisos para gestionar este servidor' });
+        }
+        const assignments = tempRolesService.listAssignments(guildId);
+        res.json({ assignments });
+    } catch (error) {
+        console.error('Error listando roles temporales:', error);
+        res.status(500).json({ error: 'Error al listar roles temporales' });
+    }
+});
+
+app.post('/api/guild/:guildId/temp-roles', requireAuth, async (req, res) => {
+    try {
+        const guildId = String(req.params.guildId || '').trim();
+        const body = req.body || {};
+        const userId = String(body.userId || '').trim();
+        const roleId = String(body.roleId || '').trim();
+        const days = body.days;
+        const reason = String(body.reason || '').trim();
+        if (!guildId || !userId || !roleId) {
+            return res.status(400).json({ error: 'Faltan userId o roleId' });
+        }
+        if (!getBotClient()) return res.status(500).json({ error: 'Bot no disponible' });
+
+        const guilds = await syncSessionGuilds(req, { force: true });
+        if (!isOwnerUser(req.session?.user) && !sessionGuildAllowsManagement(guilds, guildId)) {
+            return res.status(403).json({ error: 'No tienes permisos para gestionar este servidor' });
+        }
+
+        const assignment = await tempRolesService.assignTempRole(getBotClient(), {
+            guildId,
+            userId,
+            roleId,
+            days,
+            reason,
+            createdBy: req.session?.user?.username || 'panel'
+        });
+        res.json({ ok: true, assignment });
+    } catch (error) {
+        console.error('Error asignando rol temporal:', error);
+        res.status(400).json({ error: error.message || 'No se pudo asignar el rol temporal' });
+    }
+});
+
+app.delete('/api/guild/:guildId/temp-roles/:assignmentId', requireAuth, async (req, res) => {
+    try {
+        const guildId = String(req.params.guildId || '').trim();
+        const assignmentId = String(req.params.assignmentId || '').trim();
+        if (!guildId || !assignmentId) return res.status(400).json({ error: 'Faltan parametros' });
+        if (!getBotClient()) return res.status(500).json({ error: 'Bot no disponible' });
+
+        const guilds = await syncSessionGuilds(req, { force: true });
+        if (!isOwnerUser(req.session?.user) && !sessionGuildAllowsManagement(guilds, guildId)) {
+            return res.status(403).json({ error: 'No tienes permisos para gestionar este servidor' });
+        }
+
+        const current = tempRolesService.listAssignments(guildId).find((item) => item.id === assignmentId);
+        if (!current) return res.status(404).json({ error: 'Asignacion no encontrada' });
+
+        const assignment = await tempRolesService.revokeTempRole(getBotClient(), assignmentId, {
+            reason: `Revocado por ${req.session?.user?.username || 'panel'} desde el panel`
+        });
+        res.json({ ok: true, assignment });
+    } catch (error) {
+        console.error('Error revocando rol temporal:', error);
+        res.status(400).json({ error: error.message || 'No se pudo quitar el rol temporal' });
+    }
+});
+
 const COMMUNITY_GUILD_ID = String(process.env.DISCORD_GUILD_ID || process.env.GUILD_ID || '').trim();
 const communityMemberSnapshots = new Map();
 const communityMemberSnapshotLoads = new Map();

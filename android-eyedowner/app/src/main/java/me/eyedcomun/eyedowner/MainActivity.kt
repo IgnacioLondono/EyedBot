@@ -232,17 +232,22 @@ private fun AppRoot(
 private fun Header(state: UiState) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) {
-            Text("EyedOwner", fontWeight = FontWeight.Bold, fontSize = 22.sp, color = Color.White)
-            Text("App nativa · API EyedBot", color = EyedMuted, fontSize = 12.sp)
+            Text("EyedOwner", fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Color.White)
+            Text(
+                if (state.listening) "Audio activo en segundo plano"
+                else state.displayName.ifBlank { "Panel propietario nativo" },
+                color = if (state.listening) EyedOk else EyedMuted,
+                fontSize = 12.sp
+            )
         }
         if (state.avatarUrl.isNotBlank()) {
             AsyncImage(
                 model = state.avatarUrl,
                 contentDescription = null,
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
-                    .border(1.dp, Color.White.copy(0.2f), CircleShape)
+                    .border(1.5.dp, EyedAccent.copy(0.55f), CircleShape)
             )
         }
     }
@@ -351,60 +356,141 @@ private fun AudioScreen(
     onStop: () -> Unit,
     onDeaf: () -> Unit
 ) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
+    val selectedGuild = state.guilds.firstOrNull { it.id == state.selectedGuildId }
+    val selectedChannel = state.channels.firstOrNull { it.id == state.selectedChannelId }
+
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                if (state.listening) Color(0xFF123528) else Color(0xFF24183A),
+                                EyedSurface.copy(0.95f)
+                            )
+                        )
+                    )
+                    .border(1.dp, Color.White.copy(0.12f), RoundedCornerShape(28.dp))
+                    .padding(20.dp)
+            ) {
+                Column {
+                    Text(
+                        if (state.listening) "EN VIVO" else "MONITOR DE VOZ",
+                        color = if (state.listening) EyedOk else EyedAccent2,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        selectedChannel?.name ?: "Elige un canal",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 26.sp
+                    )
+                    Text(
+                        selectedGuild?.name ?: "Selecciona un servidor abajo",
+                        color = EyedMuted,
+                        fontSize = 14.sp
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        repeat(7) { idx ->
+                            val h = if (state.listening) (10 + ((idx * 17) % 28)).dp else 8.dp
+                            Box(
+                                Modifier
+                                    .width(8.dp)
+                                    .height(h)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(
+                                        if (state.listening) EyedOk.copy(0.35f + idx * 0.08f)
+                                        else Color.White.copy(0.12f)
+                                    )
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (state.listening) "Sigue sonando en segundo plano" else "Listo para escuchar",
+                            color = EyedMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = if (state.listening) onStop else onStart,
+                            enabled = state.listening || (state.consented && state.selectedChannelId.isNotBlank()),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (state.listening) EyedDanger else EyedOk
+                            ),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.weight(1f).height(52.dp)
+                        ) {
+                            Text(if (state.listening) "Detener" else "Escuchar ahora", fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            onClick = onDeaf,
+                            enabled = state.listening,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(0.08f)),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.height(52.dp)
+                        ) {
+                            Text(if (state.selfDeaf) "Oír bot" else "Mute bot", color = Color.White)
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             GlassCard {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Audio en vivo", fontWeight = FontWeight.SemiBold, color = Color.White)
-                    Text(if (state.listening) "Escuchando" else "Detenido", color = if (state.listening) EyedOk else EyedMuted)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = state.consented, onCheckedChange = onConsent)
+                    Text(
+                        "Confirmo que todos en el canal aceptan el monitor de audio.",
+                        color = EyedMuted,
+                        fontSize = 13.sp
+                    )
                 }
-                Spacer(Modifier.height(8.dp))
-                Text("Servidor", color = EyedMuted, fontSize = 12.sp)
             }
+        }
+
+        item {
+            Text("Servidor", color = EyedMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
         items(state.guilds, key = { it.id }) { guild ->
             SelectRow(
                 title = guild.name,
-                subtitle = guild.id,
+                subtitle = if (state.selectedGuildId == guild.id) "Seleccionado" else "Toca para abrir canales",
                 selected = state.selectedGuildId == guild.id,
                 image = guild.iconUrl,
                 onClick = { onSelectGuild(guild.id) }
             )
         }
-        item {
-            GlassCard {
-                Text("Canal de voz", color = EyedMuted, fontSize = 12.sp)
+
+        if (state.selectedGuildId.isNotBlank()) {
+            item {
+                Text("Canal de voz", color = EyedMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
-        }
-        items(state.channels, key = { it.id }) { channel: ChannelItem ->
-            val tags = buildList {
-                if (channel.memberCount > 0) add("${channel.memberCount} conectados")
-                if (channel.botConnected) add("bot")
-                if (channel.ttsSession) add("TTS")
-            }.joinToString(" · ").ifBlank { "vacío" }
-            SelectRow(
-                title = channel.name,
-                subtitle = tags,
-                selected = state.selectedChannelId == channel.id,
-                onClick = { onSelectChannel(channel.id) }
-            )
-        }
-        item {
-            GlassCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = state.consented, onCheckedChange = onConsent)
-                    Text("Confirmo el consentimiento de todos los presentes.", color = EyedMuted, fontSize = 13.sp)
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onStart, colors = ButtonDefaults.buttonColors(containerColor = EyedOk), shape = RoundedCornerShape(999.dp)) {
-                        Text("Escuchar")
-                    }
-                    Button(onClick = onStop, enabled = state.listening, colors = ButtonDefaults.buttonColors(containerColor = EyedDanger), shape = RoundedCornerShape(999.dp)) {
-                        Text("Detener")
-                    }
-                    TextButton(onClick = onDeaf, enabled = state.listening) {
-                        Text(if (state.selfDeaf) "Deafen off" else "Ensordecer", color = EyedAccent2)
+            items(state.channels, key = { it.id }) { channel: ChannelItem ->
+                val tags = buildList {
+                    if (channel.memberCount > 0) add("${channel.memberCount} conectados")
+                    if (channel.botConnected) add("bot dentro")
+                    if (channel.ttsSession) add("TTS")
+                }.joinToString(" · ").ifBlank { "sin gente" }
+                SelectRow(
+                    title = "# ${channel.name}",
+                    subtitle = tags,
+                    selected = state.selectedChannelId == channel.id,
+                    onClick = { onSelectChannel(channel.id) }
+                )
+            }
+            if (state.channels.isEmpty()) {
+                item {
+                    GlassCard {
+                        Text("No hay canales de voz visibles en este servidor.", color = EyedMuted)
                     }
                 }
             }

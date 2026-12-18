@@ -36,6 +36,7 @@ const { startCrunchyrollScheduler, stopCrunchyrollScheduler } = require('./utils
 const { startBumpReminderScheduler, stopBumpReminderScheduler, handleDisboardBumpMessage } = require('./utils/bump-reminder-scheduler');
 const { startEventsGiveawaysScheduler, stopEventsGiveawaysScheduler, handleGiveawayButton } = require('./utils/giveaway-service');
 const { startWeeklySummaryScheduler, stopWeeklySummaryScheduler } = require('./utils/weekly-summary-service');
+const { startTempRolesScheduler, stopTempRolesScheduler } = require('./utils/temp-roles-service');
 const presenceStore = require('./utils/presence-store');
 const { attachPresenceTracking, seedPresencesFromClient } = require('./events/presence-tracker');
 const {
@@ -432,6 +433,7 @@ client.once('clientReady', async () => {
     startBumpReminderScheduler(client);
     startEventsGiveawaysScheduler(client);
     startWeeklySummaryScheduler(client);
+    startTempRolesScheduler(client);
     seedPresencesFromClient(client);
 
     console.log('🔄 Registrando comandos slash en segundo plano (el bot sigue operativo)...');
@@ -845,6 +847,7 @@ async function gracefulShutdown(signal) {
         stopCrunchyrollScheduler();
         stopBumpReminderScheduler();
         stopWeeklySummaryScheduler();
+        stopTempRolesScheduler();
         presenceStore.stopPresenceCacheCleanup();
         try {
             require('./utils/tts-voice-manager').disconnectAll('shutdown');

@@ -1,16 +1,16 @@
 {
   "name": "EyedOwner",
-  "version": "2.0.3",
-  "build": 13,
+  "version": "2.1.1",
+  "build": 15,
   "channel": "stable",
-  "releasedAt": "2026-12-18T00:18:04-03:00",
-  "notes": "Fix login Discord: cookie tulabot.session, no cerrar WebView en /callback.",
-  "minApkBuild": 12,
+  "releasedAt": "2026-12-18T00:25:08-03:00",
+  "notes": "Audio en vivo con volumen y segundo plano; UI monitor mejorada; fix temp-roles en panel.",
+  "minApkBuild": 14,
   "forceReload": true,
   "apk": {
     "packageId": "me.eyedcomun.eyedowner",
-    "versionName": "2.0.2",
-    "versionCode": 12,
+    "versionName": "2.1.0",
+    "versionCode": 14,
     "url": "/owner-app/eyedbot-owner.apk"
   }
 }
