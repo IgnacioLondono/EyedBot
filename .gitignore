@@ -52,3 +52,15 @@ verificar-*.js
 # Archivos de configuración local
 config.json
 local.json
+
+# Android tooling / artefactos locales (no del repo)
+android-sdk/
+android-owner-app/
+android-eyedowner/local.properties
+android-eyedowner/keystore/*.jks
+android-eyedowner/keystore/*.keystore
+scripts/_deploy_owner_app_*.py
+scripts/_build_owner_apk.py
+scripts/_check_owner_app_*.py
+scripts/_verify_*_nas.py
+scripts/_nas_owner_voice_src.py

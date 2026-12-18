@@ -1,0 +1,11 @@
+/.gradle/
+/.idea/
+/local.properties
+/**/build/
+*.iml
+*.apk
+!keystore/.gitkeep
+/keystore/*.jks
+/keystore/*.keystore
+/keystore/aligned.apk
+.DS_Store
