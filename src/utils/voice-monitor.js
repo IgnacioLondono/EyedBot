@@ -42,6 +42,10 @@ function createVoiceMonitor({
     let mixDirty = false;
     let mixTimer = null;
     let lastSpeakingIds = [];
+    /** Ganancia automática suave para evitar clipping metálico al mezclar. */
+    let mixAutoGain = 0.85;
+    const MIX_TARGET_PEAK = 0.72; // ~ -2.8 dBFS
+    const MIX_SOFT_KNEE = 0.92;
 
     function sendControl(payload) {
         const encoded = JSON.stringify(payload);
@@ -57,17 +61,23 @@ function createVoiceMonitor({
         for (const listener of listeners) listener(frame, true);
     }
 
-    function clamp16(sample) {
-        if (sample > 32767) return 32767;
-        if (sample < -32768) return -32768;
-        return sample;
+    function softLimitSample(sample) {
+        // Soft clip tanh: evita el "crujido" del hard-clamp a ±32767.
+        const x = sample / 32768;
+        const limited = Math.tanh(x * MIX_SOFT_KNEE) / MIX_SOFT_KNEE;
+        const out = Math.round(limited * 32767);
+        if (out > 32767) return 32767;
+        if (out < -32768) return -32768;
+        return out;
     }
 
     function enqueuePcmToMix(speakerId, pcm) {
         if (!Buffer.isBuffer(pcm) || pcm.length < 2) return;
         const samples = Math.min(MIX_FRAME_SAMPLES, pcm.length / 2);
+        // Atenuación ligera por stream para que N hablantes no saturen de golpe.
+        const streamGain = 0.92;
         for (let i = 0; i < samples; i += 1) {
-            mixAccum[i] += pcm.readInt16LE(i * 2);
+            mixAccum[i] += pcm.readInt16LE(i * 2) * streamGain;
         }
         mixDirty = true;
         if (speakerId > 0 && !lastSpeakingIds.includes(speakerId)) {
@@ -80,13 +90,30 @@ function createVoiceMonitor({
         if (!listeners.size) return;
         const out = Buffer.allocUnsafe(MIX_FRAME_SAMPLES * 2);
         if (mixDirty) {
+            let peak = 0;
             for (let i = 0; i < MIX_FRAME_SAMPLES; i += 1) {
-                out.writeInt16LE(clamp16(Math.round(mixAccum[i])), i * 2);
+                const abs = Math.abs(mixAccum[i]);
+                if (abs > peak) peak = abs;
+            }
+            const peakNorm = peak / 32768;
+            if (peakNorm > 0.001) {
+                const desired = Math.min(1, MIX_TARGET_PEAK / peakNorm);
+                // Ataque rápido / release lento → suena más natural.
+                const alpha = desired < mixAutoGain ? 0.35 : 0.08;
+                mixAutoGain += (desired - mixAutoGain) * alpha;
+                mixAutoGain = Math.max(0.25, Math.min(1.05, mixAutoGain));
+            } else {
+                mixAutoGain += (0.85 - mixAutoGain) * 0.05;
+            }
+
+            for (let i = 0; i < MIX_FRAME_SAMPLES; i += 1) {
+                out.writeInt16LE(softLimitSample(mixAccum[i] * mixAutoGain), i * 2);
                 mixAccum[i] = 0;
             }
             mixDirty = false;
         } else {
             out.fill(0);
+            mixAutoGain += (0.85 - mixAutoGain) * 0.02;
         }
         // speakerId 0 = mezcla del canal (stream continuo, incluye silencio).
         sendPcmFrame(0, out);
