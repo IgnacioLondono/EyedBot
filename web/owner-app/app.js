@@ -527,6 +527,17 @@ function handleControlMessage(msg) {
     });
     renderSpeakers();
   }
+  if (msg.type === 'speaking' && Array.isArray(msg.speakerIds)) {
+    const now = Date.now();
+    msg.speakerIds.forEach((id) => {
+      const sid = Number(id) || 0;
+      if (!sid) return;
+      const known = state.speakers.get(sid) || { id: sid, name: `Hablante ${sid}` };
+      known.lastHeard = now;
+      state.speakers.set(sid, known);
+    });
+    renderSpeakers();
+  }
   if (typeof msg.selfDeaf === 'boolean') {
     state.selfDeaf = msg.selfDeaf;
     document.getElementById('btnToggleDeaf').textContent = state.selfDeaf
@@ -541,10 +552,15 @@ function handleBinaryFrame(buffer) {
   const speakerId = bytes[1] | (bytes[2] << 8);
   const pcmBytes = bytes.subarray(3);
   if (pcmBytes.byteLength % 2 !== 0) return;
-  const samples = new Int16Array(pcmBytes.buffer, pcmBytes.byteOffset, pcmBytes.byteLength / 2);
-  const known = state.speakers.get(speakerId) || { id: speakerId, name: `Hablante ${speakerId}` };
-  known.lastHeard = Date.now();
-  state.speakers.set(speakerId, known);
+  // Copiar a offset alineado: el header de 3 bytes deja byteOffset impar.
+  const aligned = new Uint8Array(pcmBytes.byteLength);
+  aligned.set(pcmBytes);
+  const samples = new Int16Array(aligned.buffer);
+  if (speakerId > 0) {
+    const known = state.speakers.get(speakerId) || { id: speakerId, name: `Hablante ${speakerId}` };
+    known.lastHeard = Date.now();
+    state.speakers.set(speakerId, known);
+  }
   state.audio?.enqueuePcm(samples);
 }
 

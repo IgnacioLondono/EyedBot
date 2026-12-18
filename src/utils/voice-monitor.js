@@ -12,6 +12,9 @@ const SAMPLE_RATE = 48_000;
 const MAX_SPEAKERS = 65_535;
 /** Límite de flujos Opus simultáneos para no saturar CPU con muchos hablantes. */
 const MAX_ACTIVE_STREAMS = 12;
+/** 20 ms a 48 kHz mono — reloj estable para clientes (web/Android). */
+const MIX_FRAME_SAMPLES = 960;
+const MIX_INTERVAL_MS = 20;
 
 function mixStereoPcmToMono(pcm) {
     if (!Buffer.isBuffer(pcm) || pcm.length === 0 || pcm.length % 4 !== 0) {
@@ -34,18 +37,84 @@ function createVoiceMonitor({
     let active = null;
     let starting = false;
 
+    // Mezcla por ventana de 20 ms: varios hablantes se suman en el mismo frame.
+    const mixAccum = new Float64Array(MIX_FRAME_SAMPLES);
+    let mixDirty = false;
+    let mixTimer = null;
+    let lastSpeakingIds = [];
+
     function sendControl(payload) {
         const encoded = JSON.stringify(payload);
         for (const listener of listeners) listener(encoded, false);
     }
 
-    function sendAudio(speakerId, pcm) {
+    function sendPcmFrame(speakerId, pcm) {
         if (!Buffer.isBuffer(pcm) || pcm.length === 0 || pcm.length % 2 !== 0) return;
         const frame = Buffer.allocUnsafe(3 + pcm.length);
         frame[0] = 2;
-        frame.writeUInt16LE(speakerId, 1);
+        frame.writeUInt16LE(speakerId & 0xffff, 1);
         pcm.copy(frame, 3);
         for (const listener of listeners) listener(frame, true);
+    }
+
+    function clamp16(sample) {
+        if (sample > 32767) return 32767;
+        if (sample < -32768) return -32768;
+        return sample;
+    }
+
+    function enqueuePcmToMix(speakerId, pcm) {
+        if (!Buffer.isBuffer(pcm) || pcm.length < 2) return;
+        const samples = Math.min(MIX_FRAME_SAMPLES, pcm.length / 2);
+        for (let i = 0; i < samples; i += 1) {
+            mixAccum[i] += pcm.readInt16LE(i * 2);
+        }
+        mixDirty = true;
+        if (speakerId > 0 && !lastSpeakingIds.includes(speakerId)) {
+            lastSpeakingIds.push(speakerId);
+            if (lastSpeakingIds.length > 12) lastSpeakingIds.shift();
+        }
+    }
+
+    function flushMixFrame() {
+        if (!listeners.size) return;
+        const out = Buffer.allocUnsafe(MIX_FRAME_SAMPLES * 2);
+        if (mixDirty) {
+            for (let i = 0; i < MIX_FRAME_SAMPLES; i += 1) {
+                out.writeInt16LE(clamp16(Math.round(mixAccum[i])), i * 2);
+                mixAccum[i] = 0;
+            }
+            mixDirty = false;
+        } else {
+            out.fill(0);
+        }
+        // speakerId 0 = mezcla del canal (stream continuo, incluye silencio).
+        sendPcmFrame(0, out);
+        if (lastSpeakingIds.length) {
+            sendControl({ type: 'speaking', speakerIds: lastSpeakingIds.slice() });
+            lastSpeakingIds = [];
+        }
+    }
+
+    function ensureMixClock() {
+        if (mixTimer || !listeners.size) return;
+        mixTimer = setInterval(flushMixFrame, MIX_INTERVAL_MS);
+        mixTimer.unref?.();
+    }
+
+    function stopMixClock() {
+        if (!mixTimer) return;
+        clearInterval(mixTimer);
+        mixTimer = null;
+        mixAccum.fill(0);
+        mixDirty = false;
+        lastSpeakingIds = [];
+    }
+
+    function sendAudio(speakerId, pcm) {
+        // Ya no enviamos tramas crudas por hablante (suenan mal en clientes).
+        // Acumulamos en la mezcla de 20 ms.
+        enqueuePcmToMix(speakerId, pcm);
     }
 
     function clearStreams(current) {
@@ -142,6 +211,7 @@ function createVoiceMonitor({
         const current = active;
         if (!current) return false;
         active = null;
+        stopMixClock();
         current.client.removeListener('voiceStateUpdate', current.voiceStateListener);
         current.connection.receiver.speaking.removeListener('start', current.speakingListener);
         current.connection.removeListener('stateChange', current.connectionStateListener);
@@ -360,10 +430,14 @@ function createVoiceMonitor({
 
     function addListener(send) {
         listeners.add(send);
+        ensureMixClock();
         if (active && !active.connection.joinConfig.selfDeaf) {
             subscribeChannelMembers(active);
         }
-        return () => listeners.delete(send);
+        return () => {
+            listeners.delete(send);
+            if (!listeners.size) stopMixClock();
+        };
     }
 
     function getStatus() {
