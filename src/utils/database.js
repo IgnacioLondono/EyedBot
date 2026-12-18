@@ -11,9 +11,10 @@ const dbConfig = {
     database: process.env.DB_NAME || 'tulabot',
     timezone: 'Z',
     waitForConnections: true,
-    connectionLimit: 10,
+    // Bajo carga del NAS (swap) conviene un poco más de pool para no encolar health/panel
+    connectionLimit: Math.max(5, Number.parseInt(process.env.DB_CONNECTION_LIMIT || '15', 10) || 15),
     queueLimit: 0,
-    connectTimeout: Number.parseInt(process.env.DB_CONNECT_TIMEOUT_MS || '5000', 10) || 5000,
+    connectTimeout: Number.parseInt(process.env.DB_CONNECT_TIMEOUT_MS || '8000', 10) || 8000,
     enableKeepAlive: true,
     keepAliveInitialDelay: 0
 };

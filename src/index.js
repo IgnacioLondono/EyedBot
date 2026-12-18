@@ -126,7 +126,12 @@ const client = new Client({
         GatewayIntentBits.GuildVoiceStates,
         GatewayIntentBits.GuildPresences
     ],
-    partials: [Partials.Message, Partials.Channel, Partials.Reaction]
+    partials: [Partials.Message, Partials.Channel, Partials.Reaction],
+    // NAS/Discord a veces corta: más margen y reintentos en REST
+    rest: {
+        timeout: Math.max(10_000, Number.parseInt(process.env.DISCORD_REST_TIMEOUT_MS || '20000', 10) || 20_000),
+        retries: Math.max(0, Number.parseInt(process.env.DISCORD_REST_RETRIES || '3', 10) || 3)
+    }
 });
 
 attachPresenceTracking(client);
@@ -147,7 +152,11 @@ async function registerSlashCommands(targetGuildIds = null, options = {}) {
     if (slashRegisterInFlight) return slashRegisterInFlight;
 
     slashRegisterInFlight = (async () => {
-    const rest = new REST({ version: '10' }).setToken(TOKEN);
+    const rest = new REST({
+        version: '10',
+        timeout: Math.max(10_000, Number.parseInt(process.env.DISCORD_REST_TIMEOUT_MS || '20000', 10) || 20_000),
+        retries: Math.max(0, Number.parseInt(process.env.DISCORD_REST_RETRIES || '3', 10) || 3)
+    }).setToken(TOKEN);
     const runtimeClientId = String(client.user?.id || '').trim();
     const configuredClientId = String(CLIENT_ID || '').trim();
     const appIds = Array.from(new Set([configuredClientId, runtimeClientId].filter(Boolean)));

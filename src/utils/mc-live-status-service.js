@@ -536,15 +536,28 @@ function persistMessageRef(channelId, messageId) {
     writeState({ channelId, messageId });
 }
 
+async function withDiscordRetry(fn, label = 'discord') {
+    try {
+        return await fn();
+    } catch (error) {
+        const msg = String(error?.message || error || '');
+        const transient = /timeout|EAI_AGAIN|ENOTFOUND|ECONNRESET|fetch failed|network/i.test(msg);
+        if (!transient) throw error;
+        console.warn(`[mc-live] ${label} reintento tras:`, error?.message || error);
+        await new Promise((r) => setTimeout(r, 1500));
+        return fn();
+    }
+}
+
 async function upsertLiveMessage(channel, payload) {
     let msg = await findExistingPanelMessage(channel);
     if (msg) {
-        await msg.edit(payload);
+        await withDiscordRetry(() => msg.edit(payload), 'edit');
         persistMessageRef(channel.id, msg.id);
         return msg;
     }
 
-    const sent = await channel.send(payload);
+    const sent = await withDiscordRetry(() => channel.send(payload), 'send');
     try { await sent.pin(); } catch { /* ignore */ }
     persistMessageRef(channel.id, sent.id);
     return sent;
