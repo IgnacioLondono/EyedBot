@@ -42,6 +42,10 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -407,132 +411,263 @@ private fun AudioScreen(
 ) {
     val selectedGuild = state.guilds.firstOrNull { it.id == state.selectedGuildId }
     val selectedChannel = state.channels.firstOrNull { it.id == state.selectedChannelId }
+    var pickGuild by remember { mutableStateOf(false) }
+    var pickChannel by remember { mutableStateOf(false) }
     val liveColor by animateColorAsState(
         if (state.listening) EyedOk else EyedAccent,
         label = "live"
     )
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 28.dp)) {
-        item {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                if (state.listening) Color(0xFF10261C) else EyedSurface2,
-                                EyedSurface
-                            )
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            if (state.listening) Color(0xFF10261C) else EyedSurface2,
+                            EyedSurface
                         )
                     )
-                    .border(1.dp, liveColor.copy(0.35f), RoundedCornerShape(28.dp))
-                    .padding(20.dp)
-            ) {
-                Column {
-                    Text(
-                        if (state.listening) "EN VIVO" else "MONITOR",
-                        color = liveColor,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        selectedChannel?.name ?: "Sin canal",
-                        color = EyedText,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 28.sp
-                    )
-                    Text(
-                        selectedGuild?.name ?: "Elige servidor y canal",
-                        color = EyedMuted,
-                        fontSize = 14.sp
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    LevelBars(active = state.listening)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        if (state.listening) "Sigue escuchando si minimizas la app"
-                        else "Audio mezclado 48 kHz · sin distorsión",
-                        color = EyedMuted,
-                        fontSize = 12.sp
-                    )
-                    Spacer(Modifier.height(18.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(
-                            onClick = if (state.listening) onStop else onStart,
-                            enabled = state.listening || (state.consented && state.selectedChannelId.isNotBlank()),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (state.listening) EyedDanger else EyedAccent,
-                                contentColor = if (state.listening) Color.White else Color(0xFF04201A)
-                            ),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.weight(1f).height(54.dp)
-                        ) {
-                            Text(
-                                if (state.listening) "Detener" else "Escuchar",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 16.sp
-                            )
-                        }
-                        Button(
-                            onClick = onDeaf,
-                            enabled = state.listening,
-                            colors = ButtonDefaults.buttonColors(containerColor = EyedSurface2),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.height(54.dp)
-                        ) {
-                            Text(if (state.selfDeaf) "Oír bot" else "Mute bot", color = EyedText)
-                        }
+                )
+                .border(1.dp, liveColor.copy(0.35f), RoundedCornerShape(28.dp))
+                .padding(20.dp)
+        ) {
+            Column {
+                Text(
+                    if (state.listening) "EN VIVO" else "MONITOR DE VOZ",
+                    color = liveColor,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    selectedChannel?.name ?: "Elige un canal",
+                    color = EyedText,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 26.sp
+                )
+                Text(
+                    selectedGuild?.name ?: "Primero elige un servidor",
+                    color = EyedMuted,
+                    fontSize = 14.sp
+                )
+                Spacer(Modifier.height(14.dp))
+                LevelBars(active = state.listening)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (state.listening) "Sigue en segundo plano con la notificación"
+                    else "1 servidor · 2 canal · 3 escuchar",
+                    color = EyedMuted,
+                    fontSize = 12.sp
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = if (state.listening) onStop else onStart,
+                        enabled = state.listening || (state.consented && state.selectedChannelId.isNotBlank()),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (state.listening) EyedDanger else EyedAccent,
+                            contentColor = if (state.listening) Color.White else Color(0xFF04201A)
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f).height(54.dp)
+                    ) {
+                        Text(
+                            if (state.listening) "Detener" else "Escuchar",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 16.sp
+                        )
+                    }
+                    Button(
+                        onClick = onDeaf,
+                        enabled = state.listening,
+                        colors = ButtonDefaults.buttonColors(containerColor = EyedSurface2),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.height(54.dp)
+                    ) {
+                        Text(if (state.selfDeaf) "Oír bot" else "Mute bot", color = EyedText)
                     }
                 }
             }
         }
 
-        item {
-            SurfaceCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = state.consented, onCheckedChange = onConsent)
-                    Text(
-                        "Confirmo el consentimiento de todos en el canal.",
-                        color = EyedMuted,
-                        fontSize = 13.sp
-                    )
-                }
-            }
-        }
-
-        item { SectionLabel("Servidor") }
-        items(state.guilds, key = { it.id }) { guild ->
-            SelectRow(
-                title = guild.name,
-                subtitle = if (state.selectedGuildId == guild.id) "Seleccionado" else "Abrir canales",
-                selected = state.selectedGuildId == guild.id,
-                image = guild.iconUrl,
-                onClick = { onSelectGuild(guild.id) }
-            )
-        }
-
-        if (state.selectedGuildId.isNotBlank()) {
-            item { SectionLabel("Canal de voz") }
-            items(state.channels, key = { it.id }) { channel: ChannelItem ->
-                val tags = buildList {
-                    if (channel.memberCount > 0) add("${channel.memberCount} conectados")
-                    if (channel.botConnected) add("bot")
-                    if (channel.ttsSession) add("TTS")
-                }.joinToString(" · ").ifBlank { "vacío" }
-                SelectRow(
-                    title = channel.name,
-                    subtitle = tags,
-                    selected = state.selectedChannelId == channel.id,
-                    onClick = { onSelectChannel(channel.id) }
+        SurfaceCard {
+            Text("Dónde escuchar", fontWeight = FontWeight.SemiBold, color = EyedText)
+            Spacer(Modifier.height(12.dp))
+            PickerField(
+                label = "Servidor",
+                value = selectedGuild?.name ?: "Toca para elegir",
+                image = selectedGuild?.iconUrl,
+                enabled = !state.listening
+            ) { pickGuild = true }
+            Spacer(Modifier.height(10.dp))
+            PickerField(
+                label = "Canal de voz",
+                value = selectedChannel?.let { ch ->
+                    val n = ch.memberCount
+                    if (n > 0) "${ch.name} · $n conectados" else ch.name
+                } ?: if (state.selectedGuildId.isBlank()) "Elige servidor antes" else "Toca para elegir",
+                enabled = !state.listening && state.selectedGuildId.isNotBlank()
+            ) { pickChannel = true }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = state.consented,
+                    onCheckedChange = onConsent,
+                    enabled = !state.listening
+                )
+                Text(
+                    "Consentimiento de quienes están en el canal",
+                    color = EyedMuted,
+                    fontSize = 13.sp
                 )
             }
-            if (state.channels.isEmpty()) {
-                item {
-                    SurfaceCard { Text("No hay canales de voz visibles.", color = EyedMuted) }
+        }
+    }
+
+    if (pickGuild) {
+        ChoiceDialog(
+            title = "Servidor",
+            onDismiss = { pickGuild = false }
+        ) {
+            if (state.guilds.isEmpty()) {
+                Text("No hay servidores disponibles.", color = EyedMuted)
+            } else {
+                state.guilds.forEach { guild ->
+                    DialogChoiceRow(
+                        title = guild.name,
+                        subtitle = if (guild.id == state.selectedGuildId) "Actual" else null,
+                        image = guild.iconUrl,
+                        selected = guild.id == state.selectedGuildId
+                    ) {
+                        onSelectGuild(guild.id)
+                        pickGuild = false
+                    }
                 }
             }
+        }
+    }
+
+    if (pickChannel) {
+        ChoiceDialog(
+            title = "Canal de voz",
+            onDismiss = { pickChannel = false }
+        ) {
+            if (state.channels.isEmpty()) {
+                Text("No hay canales de voz en este servidor.", color = EyedMuted)
+            } else {
+                state.channels.forEach { channel ->
+                    val tags = buildList {
+                        if (channel.memberCount > 0) add("${channel.memberCount} conectados")
+                        if (channel.botConnected) add("bot")
+                        if (channel.ttsSession) add("TTS")
+                    }.joinToString(" · ").ifBlank { "vacío" }
+                    DialogChoiceRow(
+                        title = channel.name,
+                        subtitle = tags,
+                        selected = channel.id == state.selectedChannelId
+                    ) {
+                        onSelectChannel(channel.id)
+                        pickChannel = false
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickerField(
+    label: String,
+    value: String,
+    image: String? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Column {
+        Text(label, color = EyedMuted, fontSize = 12.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (enabled) EyedSurface2 else EyedSurface2.copy(alpha = 0.5f))
+                .border(1.dp, EyedLine, RoundedCornerShape(16.dp))
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!image.isNullOrBlank()) {
+                AsyncImage(
+                    model = image,
+                    contentDescription = null,
+                    modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp))
+                )
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(value, color = EyedText, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+            Icon(Icons.Default.ExpandMore, null, tint = EyedMuted)
+        }
+    }
+}
+
+@Composable
+private fun ChoiceDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = EyedSurface,
+        title = { Text(title, color = EyedText, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .height(360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) { content() }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Cerrar", color = EyedAccent2) }
+        }
+    )
+}
+
+@Composable
+private fun DialogChoiceRow(
+    title: String,
+    subtitle: String? = null,
+    image: String? = null,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) EyedAccent.copy(0.14f) else EyedSurface2)
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (!image.isNullOrBlank()) {
+            AsyncImage(model = image, contentDescription = null, modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)))
+            Spacer(Modifier.width(10.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, color = EyedText, fontWeight = FontWeight.Medium)
+            if (!subtitle.isNullOrBlank()) Text(subtitle, color = EyedMuted, fontSize = 12.sp)
         }
     }
 }
@@ -641,20 +776,32 @@ private fun StatGrid(vararg pairs: Pair<String, String>) {
 
 @Composable
 private fun PeopleScreen(state: UiState, onRefresh: () -> Unit, onBilling: (String, String) -> Unit) {
+    var expandedId by remember { mutableStateOf<String?>(null) }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
             SurfaceCard {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Usuarios", fontWeight = FontWeight.SemiBold, color = EyedText)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("Usuarios", fontWeight = FontWeight.SemiBold, color = EyedText)
+                        Text(state.registrySummary.ifBlank { "Toca uno para Plus+/prueba" }, color = EyedMuted, fontSize = 12.sp)
+                    }
                     TextButton(onClick = onRefresh) { Text("Actualizar", color = EyedAccent2) }
                 }
-                Text(state.registrySummary.ifBlank { "—" }, color = EyedMuted, fontSize = 12.sp)
             }
         }
         items(state.users.take(40), key = { it.userId }) { user: RegistryUser ->
-            SurfaceCard {
+            val open = expandedId == user.userId
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(EyedSurface.copy(0.9f))
+                    .border(1.dp, EyedLine, RoundedCornerShape(16.dp))
+                    .clickable { expandedId = if (open) null else user.userId }
+                    .padding(12.dp)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AsyncImage(model = user.avatarUrl, contentDescription = null, modifier = Modifier.size(42.dp).clip(CircleShape))
+                    AsyncImage(model = user.avatarUrl, contentDescription = null, modifier = Modifier.size(40.dp).clip(CircleShape))
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(user.globalName.ifBlank { user.username }, color = EyedText, fontWeight = FontWeight.Medium)
@@ -662,11 +809,13 @@ private fun PeopleScreen(state: UiState, onRefresh: () -> Unit, onBilling: (Stri
                     }
                     Text(if (user.billing.active) "Plus+" else user.billing.status, color = if (user.billing.active) EyedOk else EyedMuted, fontSize = 12.sp)
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = { onBilling(user.userId, "grant") }) { Text("Plus 30d") }
-                    TextButton(onClick = { onBilling(user.userId, "trial") }) { Text("Prueba 7d") }
-                    TextButton(onClick = { onBilling(user.userId, "revoke") }) { Text("Quitar") }
+                if (open) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = { onBilling(user.userId, "grant") }) { Text("Plus 30d") }
+                        TextButton(onClick = { onBilling(user.userId, "trial") }) { Text("Prueba 7d") }
+                        TextButton(onClick = { onBilling(user.userId, "revoke") }) { Text("Quitar") }
+                    }
                 }
             }
         }

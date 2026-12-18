@@ -12,8 +12,8 @@ android {
         applicationId = "me.eyedcomun.eyedowner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "2.2.0"
+        versionCode = 18
+        versionName = "2.2.2"
         buildConfigField("String", "API_BASE", "\"https://eyedbot.eyedcomun.me\"")
     }
 

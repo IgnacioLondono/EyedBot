@@ -4,44 +4,34 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
-import kotlin.math.min
-import kotlin.math.tanh
 
 /**
- * Mezcla PCM int16 LE mono 48 kHz (tramas del voice-monitor) en un ring buffer
- * y reproduce a ritmo estable. Sin boost agresivo: evita la distorsión.
+ * Cola de paquetes PCM 48 kHz mono (como el panel web):
+ * preroll para evitar cortes, sin boost ni soft-clip que coloreen el sonido.
  */
 class PcmPlayer(
     private val sampleRate: Int = 48_000
 ) {
     private val running = AtomicBoolean(false)
+    private val queue = ArrayBlockingQueue<ShortArray>(512)
     private var track: AudioTrack? = null
     private var thread: Thread? = null
-
-    // ~1.5 s de mezcla en float
-    private val mix = FloatArray(sampleRate + sampleRate / 2)
-    private var writePos = 0
-    private var readPos = 0
-    private var available = 0
-    private val lock = Any()
 
     @Volatile var level: Float = 0f
         private set
 
     fun start() {
         if (running.getAndSet(true)) return
-        synchronized(lock) {
-            writePos = 0
-            readPos = 0
-            available = 0
-        }
+        queue.clear()
         val minBuf = AudioTrack.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(sampleRate / 5 * 2)
+        ).coerceAtLeast(sampleRate / 4 * 2)
         track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -57,7 +47,7 @@ class PcmPlayer(
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build()
             )
-            .setBufferSizeInBytes(minBuf * 8)
+            .setBufferSizeInBytes(minBuf * 4)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
             .also {
@@ -66,31 +56,37 @@ class PcmPlayer(
             }
 
         thread = Thread({
-            val chunkSamples = sampleRate / 50 // 20 ms
-            val out = ShortArray(chunkSamples)
-            val scratch = FloatArray(chunkSamples)
+            var primed = false
+            val prerollPackets = 5 // ~100 ms si llegan paquetes de ~20 ms
             while (running.get()) {
-                val got = pull(scratch)
-                if (got <= 0) {
-                    try {
-                        Thread.sleep(4)
-                    } catch (_: InterruptedException) {
-                        break
+                if (!primed) {
+                    if (queue.size < prerollPackets) {
+                        try {
+                            Thread.sleep(5)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                        continue
                     }
+                    primed = true
+                }
+                val chunk = try {
+                    queue.poll(40, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                if (chunk == null) {
+                    // Underrun breve: no escribimos silencio (evita “clicks”).
                     continue
                 }
-                var peak = 0f
-                for (i in 0 until got) {
-                    // Soft limit suave (sin clipping duro de un boost x2+)
-                    val s = tanh(scratch[i] * 1.05f)
-                    peak = maxOf(peak, abs(s))
-                    out[i] = (s * 32767f).toInt().coerceIn(-32767, 32767).toShort()
+                var peak = 0
+                for (s in chunk) peak = maxOf(peak, abs(s.toInt()))
+                level = level * 0.75f + (peak / 32768f) * 0.25f
+                val t = track ?: continue
+                if (t.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    runCatching { t.play() }
                 }
-                level = level * 0.82f + peak * 0.18f
-                val t = track
-                if (t != null) {
-                    t.write(out, 0, got, AudioTrack.WRITE_BLOCKING)
-                }
+                t.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING)
             }
         }, "eyed-pcm-out").also {
             it.isDaemon = true
@@ -100,64 +96,33 @@ class PcmPlayer(
     }
 
     fun writeFrame(payload: ByteArray) {
+        if (!running.get()) return
         if (payload.size < 5 || payload[0].toInt() != 2) return
-        val pcm = payload
         val start = 3
-        val bytes = pcm.size - start
+        val bytes = payload.size - start
         if (bytes < 2 || bytes % 2 != 0) return
         val samples = bytes / 2
-        synchronized(lock) {
-            var wp = writePos
-            var avail = available
-            for (i in 0 until samples) {
-                val lo = pcm[start + i * 2].toInt() and 0xff
-                val hi = pcm[start + i * 2 + 1].toInt()
-                val sample = ((hi shl 8) or lo).toShort().toInt() / 32768f
-                if (avail < mix.size) {
-                    mix[wp] = mix[wp] + sample
-                    wp++
-                    if (wp >= mix.size) wp = 0
-                    avail++
-                } else {
-                    // Buffer lleno: avanza lectura (drop oldest) y sigue mezclando
-                    mix[readPos] = 0f
-                    readPos++
-                    if (readPos >= mix.size) readPos = 0
-                    avail--
-                    mix[wp] = mix[wp] + sample
-                    wp++
-                    if (wp >= mix.size) wp = 0
-                    avail++
-                }
-            }
-            writePos = wp
-            available = avail
+        val out = ShortArray(samples)
+        var i = 0
+        while (i < samples) {
+            val lo = payload[start + i * 2].toInt() and 0xff
+            val hi = payload[start + i * 2 + 1].toInt()
+            out[i] = ((hi shl 8) or lo).toShort()
+            i++
         }
-    }
-
-    private fun pull(dst: FloatArray): Int {
-        synchronized(lock) {
-            if (available <= 0) return 0
-            val n = min(dst.size, available)
-            var rp = readPos
-            for (i in 0 until n) {
-                dst[i] = mix[rp]
-                mix[rp] = 0f
-                rp++
-                if (rp >= mix.size) rp = 0
-            }
-            readPos = rp
-            available -= n
-            return n
+        // Si hay presión, descarta el más viejo para no acumular latencia.
+        while (!queue.offer(out)) {
+            queue.poll()
         }
     }
 
     fun stop() {
         running.set(false)
         level = 0f
+        queue.clear()
         try {
             thread?.interrupt()
-            thread?.join(500)
+            thread?.join(700)
         } catch (_: Exception) {
         }
         thread = null
@@ -172,11 +137,5 @@ class PcmPlayer(
         } catch (_: Exception) {
         }
         track = null
-        synchronized(lock) {
-            writePos = 0
-            readPos = 0
-            available = 0
-            mix.fill(0f)
-        }
     }
 }
