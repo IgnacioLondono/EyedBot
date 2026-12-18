@@ -78,10 +78,10 @@ const LOG_VERBOSE = (process.env.LOG_VERBOSE || 'false').toLowerCase() === 'true
 function verboseLog(...args) {
     if (LOG_VERBOSE) console.log(...args);
 }
-const DISABLED_SLASH_COMMANDS = new Set([
-    'voznombre',
-    'vozprivado'
-]);
+const {
+    DISABLED_SLASH_COMMANDS,
+    resolveSlashPayloadsForRegister
+} = require('./utils/slash-command-limit');
 const MODERATION_COMMAND_NAMES = new Set([
     'announce',
     'ban',
@@ -98,7 +98,6 @@ const MODERATION_COMMAND_NAMES = new Set([
     'unban',
     'unlock',
     'unmute',
-    'vozocultar',
     'warn',
     'warnings'
 ]);
@@ -209,8 +208,9 @@ async function registerSlashCommands(targetGuildIds = null, options = {}) {
                 return { guildId, ok: true, skipped: true, result: null };
             }
 
+            const registerPayloads = resolveSlashPayloadsForRegister(commands);
             verboseLog(`↪️ Sincronizando slash en guild ${guildName} (${guildId})...`);
-            const result = await syncGuildSlashCommands(rest, appId, guildId, commands, {
+            const result = await syncGuildSlashCommands(rest, appId, guildId, registerPayloads, {
                 perGuildTimeoutMs,
                 bulkTimeoutMs: guildId === GUILD_ID ? 60000 : 120000,
                 settleMs: guildId === GUILD_ID ? 25000 : 15000,
@@ -220,10 +220,10 @@ async function registerSlashCommands(targetGuildIds = null, options = {}) {
                     else verboseLog(`  ${action} /${name} en ${guildName}`);
                 }
             });
-            const incomplete = result.total < commands.length || result.failed > 0;
+            const incomplete = result.total < registerPayloads.length || result.failed > 0;
             if (incomplete) {
                 console.warn(
-                    `⚠️ Slash incompletos en ${guildName} (${guildId}): ${result.total}/${commands.length} en API` +
+                    `⚠️ Slash incompletos en ${guildName} (${guildId}): ${result.total}/${registerPayloads.length} en API` +
                     (result.failed ? `, ${result.failed} fallidos` : '')
                 );
                 return { guildId, ok: false, result };
@@ -795,7 +795,12 @@ client.on('interactionCreate', async interaction => {
     const command = client.commands.get(interaction.commandName);
     if (!command) return;
 
-    if (MODERATION_COMMAND_NAMES.has(interaction.commandName) && !canUseModerationCommands(interaction)) {
+    const isVozOcultar = interaction.commandName === 'voz'
+        && interaction.options?.getSubcommand?.(false) === 'ocultar';
+    if (
+        (MODERATION_COMMAND_NAMES.has(interaction.commandName) || isVozOcultar)
+        && !canUseModerationCommands(interaction)
+    ) {
         await safeReply(interaction, {
             content: '❌ Solo moderadores o administradores pueden usar este comando.',
             flags: 64

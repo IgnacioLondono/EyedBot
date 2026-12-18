@@ -1099,13 +1099,24 @@ async function refreshGuildControl() {
 
 async function patchGuildControl(guildId, patch) {
   try {
-    await api(`/api/admin/main-bot/guild-control/${encodeURIComponent(guildId)}`, {
+    const result = await api(`/api/admin/main-bot/guild-control/${encodeURIComponent(guildId)}`, {
       method: 'PUT',
       body: JSON.stringify(patch)
     });
     const row = state.guildControlCache.find((g) => String(g.guildId) === String(guildId));
     if (row) Object.assign(row, patch);
-    showToast('Servidor actualizado');
+    const applied = result?.applied;
+    if (applied && Object.prototype.hasOwnProperty.call(patch, 'commandsDisabled')) {
+      if (applied.applied === false) {
+        showToast(applied.reason || 'No se pudieron sincronizar los slash en Discord');
+      } else if (applied.action === 'clear') {
+        showToast('Comandos desactivados en Discord');
+      } else {
+        showToast(`Comandos restaurados: ${applied.total || 0}/${applied.expected || applied.total || 0}`);
+      }
+    } else {
+      showToast('Servidor actualizado');
+    }
   } catch (error) {
     showToast(error.message);
     await refreshGuildControl();

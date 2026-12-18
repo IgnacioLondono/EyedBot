@@ -1,4 +1,9 @@
 const { Routes } = require('discord.js');
+const {
+    DISCORD_GUILD_COMMAND_LIMIT,
+    resolveSlashPayloadsForRegister,
+    isDiscordCommandLimitError
+} = require('./slash-command-limit');
 
 const DEFAULT_POST_DELAY_MS = Math.max(500, Number.parseInt(process.env.SLASH_POST_DELAY_MS || '800', 10));
 const DEFAULT_REQUEST_TIMEOUT_MS = Math.max(5000, Number.parseInt(process.env.SLASH_REQUEST_TIMEOUT_MS || '20000', 10));
@@ -44,8 +49,14 @@ async function postMissingCommand(rest, appId, guildId, payload, timeoutMs) {
             timeoutMs,
             'POST'
         );
-        return true;
+        return { ok: true, limitHit: false };
     } catch (error) {
+        if (isDiscordCommandLimitError(error)) {
+            console.warn(
+                `⚠️ Slash POST /${payload.name} (${guildId}): límite Discord ${DISCORD_GUILD_COMMAND_LIMIT} alcanzado.`
+            );
+            return { ok: false, limitHit: true };
+        }
         if (error.status === 429) {
             const wait = Math.ceil((error.rawError?.retry_after || 5) * 1000) + 500;
             await sleep(wait);
@@ -53,12 +64,13 @@ async function postMissingCommand(rest, appId, guildId, payload, timeoutMs) {
         }
         if (/timeout/i.test(error.message || '')) {
             await sleep(2500);
-            return hasCommandName(rest, appId, guildId, payload.name);
+            const exists = await hasCommandName(rest, appId, guildId, payload.name);
+            return { ok: exists, limitHit: false };
         }
         if (error.status) {
             console.warn(`⚠️ Slash POST /${payload.name} (${guildId}): HTTP ${error.status} — ${error.message || 'error'}`);
         }
-        return false;
+        return { ok: false, limitHit: false };
     }
 }
 
@@ -71,56 +83,112 @@ async function registerGuildCommandsIncremental(rest, appId, guildId, commandPay
     const settleMs = options.settleMs ?? DEFAULT_SETTLE_MS;
     const batchSize = Math.max(1, options.batchSize ?? 5);
     const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+    const payloads = resolveSlashPayloadsForRegister(commandPayloads);
 
     let posted = 0;
+    let failed = 0;
     let lastApiCount = 0;
     let stallPasses = 0;
+    let rounds = 0;
 
-    while (true) {
+    while (rounds < 8) {
+        rounds += 1;
         const existing = await getGuildCommands(rest, appId, guildId);
         const existingNames = new Set(existing.map((cmd) => cmd.name));
-        const pending = commandPayloads.filter((payload) => !existingNames.has(payload.name));
+        const pending = payloads.filter((payload) => !existingNames.has(payload.name));
 
         if (!pending.length) {
-            console.log(`✅ Slash guild ${guildId}: ${existing.length}/${commandPayloads.length} comandos listos.`);
+            console.log(`✅ Slash guild ${guildId}: ${existing.length}/${payloads.length} comandos listos.`);
             return {
                 created: posted,
                 updated: 0,
-                skipped: commandPayloads.length,
+                skipped: payloads.length,
                 failed: 0,
                 total: existing.length,
                 mode: 'incremental'
             };
         }
 
-        console.log(`🔄 Slash guild ${guildId}: ${pending.length} pendientes (${existing.length}/${commandPayloads.length} en API)...`);
-        if (onProgress) onProgress('progress', pending.length, `${existing.length}/${commandPayloads.length}`);
+        console.log(`🔄 Slash guild ${guildId}: ${pending.length} pendientes (${existing.length}/${payloads.length} en API)...`);
+        if (onProgress) onProgress('progress', pending.length, `${existing.length}/${payloads.length}`);
 
+        let limitHit = false;
         for (let i = 0; i < pending.length; i++) {
-            const ok = await postMissingCommand(rest, appId, guildId, pending[i], timeoutMs);
-            if (ok) posted += 1;
-            if (onProgress) onProgress(ok ? 'create' : 'skip', pending[i].name);
+            const result = await postMissingCommand(rest, appId, guildId, pending[i], timeoutMs);
+            if (result.ok) posted += 1;
+            else failed += 1;
+            if (onProgress) onProgress(result.ok ? 'create' : 'skip', pending[i].name);
+            if (result.limitHit) {
+                limitHit = true;
+                break;
+            }
 
             if ((i + 1) % batchSize === 0) await sleep(2000);
             else await sleep(delayMs);
         }
 
+        if (limitHit) {
+            const mid = await getGuildCommands(rest, appId, guildId);
+            console.warn(
+                `⚠️ Slash guild ${guildId}: tope Discord ${DISCORD_GUILD_COMMAND_LIMIT}. ` +
+                `Quedaron ${mid.length}/${payloads.length} (no se puede completar por API).`
+            );
+            return {
+                created: posted,
+                updated: 0,
+                skipped: 0,
+                failed: Math.max(0, payloads.length - mid.length),
+                total: mid.length,
+                mode: 'incremental-capped'
+            };
+        }
+
         await sleep(settleMs);
         const mid = await getGuildCommands(rest, appId, guildId);
-        console.log(`   → ${mid.length}/${commandPayloads.length} comandos en API`);
+        console.log(`   → ${mid.length}/${payloads.length} comandos en API`);
+
+        if (mid.length >= payloads.length) {
+            return {
+                created: posted,
+                updated: 0,
+                skipped: payloads.length,
+                failed: 0,
+                total: mid.length,
+                mode: 'incremental'
+            };
+        }
 
         if (mid.length === lastApiCount) {
             stallPasses += 1;
             if (stallPasses >= 2) {
-                console.log(`   ⏳ Sin avance; esperando un poco más antes de reintentar...`);
-                await sleep(settleMs);
-                stallPasses = 0;
+                console.warn(
+                    `⚠️ Slash guild ${guildId}: sin avance tras reintentos ` +
+                    `(${mid.length}/${payloads.length}).`
+                );
+                return {
+                    created: posted,
+                    updated: 0,
+                    skipped: 0,
+                    failed: Math.max(failed, payloads.length - mid.length),
+                    total: mid.length,
+                    mode: 'incremental-stalled'
+                };
             }
         } else {
             stallPasses = 0;
             lastApiCount = mid.length;
         }
     }
+
+    const finalList = await getGuildCommands(rest, appId, guildId);
+    return {
+        created: posted,
+        updated: 0,
+        skipped: 0,
+        failed: Math.max(0, payloads.length - finalList.length),
+        total: finalList.length,
+        mode: 'incremental-max-rounds'
+    };
 }
 
 async function registerGuildCommandsBulk(rest, appId, guildId, commandPayloads, timeoutMs) {
@@ -134,23 +202,24 @@ async function registerGuildCommandsBulk(rest, appId, guildId, commandPayloads, 
 }
 
 async function registerGuildCommands(rest, appId, guildId, commandPayloads, options = {}) {
+    const payloads = resolveSlashPayloadsForRegister(commandPayloads);
     const forceIncremental = options.forceIncremental === true
         || getIncrementalGuildIds().includes(guildId);
     const bulkTimeoutMs = options.bulkTimeoutMs ?? DEFAULT_BULK_TIMEOUT_MS;
 
     if (!forceIncremental) {
         try {
-            const bulk = await registerGuildCommandsBulk(rest, appId, guildId, commandPayloads, bulkTimeoutMs);
-            if (bulk.total >= commandPayloads.length) {
+            const bulk = await registerGuildCommandsBulk(rest, appId, guildId, payloads, bulkTimeoutMs);
+            if (bulk.total >= payloads.length) {
                 return bulk;
             }
-            console.warn(`⚠️ PUT slash devolvió ${bulk.total}/${commandPayloads.length} en guild ${guildId}. Completando...`);
+            console.warn(`⚠️ PUT slash devolvió ${bulk.total}/${payloads.length} en guild ${guildId}. Completando...`);
         } catch (error) {
             console.warn(`⚠️ PUT slash falló en guild ${guildId} (${error.message || error}). Completando uno a uno...`);
         }
     }
 
-    return registerGuildCommandsIncremental(rest, appId, guildId, commandPayloads, options);
+    return registerGuildCommandsIncremental(rest, appId, guildId, payloads, options);
 }
 
 function prioritizeGuildIds(guildIds, primaryGuildId) {

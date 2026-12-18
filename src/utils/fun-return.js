@@ -30,12 +30,28 @@ const translationCache = new Map();
 const translationInflight = new Map();
 
 const ACTIONS = {
-    hug: { title: '🤗 Abrazo', verb: 'abrazó', tenorQuery: 'anime hug' },
-    kiss: { title: '💋 Beso', verb: 'besó', tenorQuery: 'anime kiss' },
-    pat: { title: '👋 Caricia', verb: 'acarició', tenorQuery: 'anime pat' },
-    slap: { title: '👋 Golpe', verb: 'golpeó', tenorQuery: 'anime slap' },
-    punch: { title: '👊 Puñetazo', verb: 'golpeó', tenorQuery: 'anime punch' },
-    wink: { title: '😉 Guiño', verb: 'guiñó', tenorQuery: 'anime wink' }
+    hug: { description: 'Abraza a alguien', option: 'Usuario a abrazar', title: '🤗 Abrazo', tenorQuery: 'anime hug', line: (a, b) => `${a} abrazó a ${b}` },
+    kiss: { description: 'Besa a alguien', option: 'Usuario a besar', title: '💋 Beso', tenorQuery: 'anime kiss', line: (a, b) => `${a} besó a ${b}` },
+    pat: { description: 'Acaricia a alguien', option: 'Usuario a acariciar', title: '👋 Caricia', tenorQuery: 'anime pat', line: (a, b) => `${a} acarició a ${b}` },
+    slap: { description: 'Abofetea a alguien', option: 'Usuario a abofetear', title: '🖐️ Bofetada', tenorQuery: 'anime slap', line: (a, b) => `${a} abofeteó a ${b}` },
+    punch: { description: 'Da un puñetazo', option: 'Usuario a golpear', title: '👊 Puñetazo', tenorQuery: 'anime punch', line: (a, b) => `${a} le dio un puñetazo a ${b}` },
+    wink: { description: 'Guiña el ojo', option: 'Usuario al que guiñar', required: false, title: '😉 Guiño', tenorQuery: 'anime wink', line: (a, b) => `${a} le guiñó a ${b}`, selfLine: (a) => `${a} guiñó el ojo` },
+    lick: { description: 'Lame a alguien', option: 'Usuario a lamer', title: '👅 Lamer', tenorQuery: 'anime lick', line: (a, b) => `${a} lamió a ${b}` },
+    tickle: { description: 'Hace cosquillas', option: 'Usuario al que hacer cosquillas', title: '🤭 Cosquillas', tenorQuery: 'anime tickle', line: (a, b) => `${a} le hizo cosquillas a ${b}` },
+    bite: { description: 'Muerde a alguien', option: 'Usuario a morder', title: '😬 Mordisco', tenorQuery: 'anime bite', line: (a, b) => `${a} mordió a ${b}` },
+    poke: { description: 'Toca a alguien', option: 'Usuario a tocar', title: '👉 Toque', tenorQuery: 'anime poke', line: (a, b) => `${a} tocó a ${b}` },
+    cuddle: { description: 'Se acurruca con alguien', option: 'Usuario con quien acurrucarse', title: '🧸 Acurrucarse', tenorQuery: 'anime cuddle', line: (a, b) => `${a} se acurrucó con ${b}` },
+    highfive: { description: 'Choca los cinco', option: 'Usuario con quien chocar', title: '🙌 Chócalas', tenorQuery: 'anime highfive', line: (a, b) => `${a} chocó los cinco con ${b}` },
+    handhold: { description: 'Toma de la mano', option: 'Usuario a quien tomar de la mano', title: '🤝 Manos', tenorQuery: 'anime handhold', line: (a, b) => `${a} tomó de la mano a ${b}` },
+    feed: { description: 'Alimenta a alguien', option: 'Usuario a alimentar', title: '🍪 Alimentar', tenorQuery: 'anime feed', line: (a, b) => `${a} alimentó a ${b}` },
+    nom: { description: 'Da un mordisquito', option: 'Usuario a mordisquear', title: '😋 Mordisquito', tenorQuery: 'anime nom', line: (a, b) => `${a} le dio un mordisquito a ${b}` },
+    bonk: { description: 'Le da un bonk', option: 'Usuario a bonkear', title: '🔨 Bonk', tenorQuery: 'anime bonk', line: (a, b) => `${a} le dio un bonk a ${b}` },
+    yeet: { description: 'Lanza a alguien', option: 'Usuario a lanzar', title: '💨 Lanzamiento', tenorQuery: 'anime yeet', line: (a, b) => `${a} lanzó a ${b}` },
+    patada: { description: 'Da una patada', option: 'Usuario a patear', title: '🦵 Patada', tenorQuery: 'anime kick', gif: 'kick', line: (a, b) => `${a} pateó a ${b}` },
+    blowkiss: { description: 'Manda un beso', option: 'Usuario al que mandar un beso', title: '😘 Beso al aire', tenorQuery: 'anime blow kiss', line: (a, b) => `${a} le mandó un beso a ${b}` },
+    dance: { description: 'Se pone a bailar', option: 'Usuario con quien bailar', required: false, title: '💃 Baile', tenorQuery: 'anime dance', line: (a, b) => `${a} bailó con ${b}`, selfLine: (a) => `${a} se puso a bailar` },
+    cry: { description: 'Llora', option: 'Usuario al que llorarle', required: false, title: '😢 Llanto', tenorQuery: 'anime cry', line: (a, b) => `${a} lloró con ${b}`, selfLine: (a) => `${a} se puso a llorar` },
+    wave: { description: 'Saluda con la mano', option: 'Usuario al que saludar', required: false, title: '👋 Saludo', tenorQuery: 'anime wave', line: (a, b) => `${a} saludó a ${b}`, selfLine: (a) => `${a} saludó` }
 };
 
 function getActionMeta(action) {
@@ -246,8 +262,48 @@ async function fetchFromWaifuPics(action) {
     return url ? { url, source: null } : null;
 }
 
+/**
+ * Solo alias cuando nekos.best no tiene el nombre del comando pero sí un GIF
+ * de la MISMA acción (no sustituir por otra emoción: lick ≠ peck/kiss).
+ */
+const NEKOS_CATEGORY_ALIASES = {
+    patada: 'kick'
+};
+
+let nekosEndpointsCache = null;
+let nekosEndpointsFetchedAt = 0;
+const NEKOS_ENDPOINTS_TTL_MS = 6 * 60 * 60 * 1000;
+
+async function getNekosEndpoints() {
+    const now = Date.now();
+    if (nekosEndpointsCache && now - nekosEndpointsFetchedAt < NEKOS_ENDPOINTS_TTL_MS) {
+        return nekosEndpointsCache;
+    }
+    try {
+        const response = await gifHttp.get('https://nekos.best/api/v2/endpoints');
+        const data = response?.data && typeof response.data === 'object' ? response.data : {};
+        nekosEndpointsCache = new Set(Object.keys(data));
+        nekosEndpointsFetchedAt = now;
+    } catch {
+        if (!nekosEndpointsCache) nekosEndpointsCache = new Set();
+    }
+    return nekosEndpointsCache;
+}
+
+function resolveNekosCategory(action) {
+    const meta = getActionMeta(action);
+    const raw = String(meta?.gif || action || '').trim().toLowerCase();
+    const aliased = NEKOS_CATEGORY_ALIASES[raw] || NEKOS_CATEGORY_ALIASES[action] || raw;
+    return aliased;
+}
+
 async function fetchFromNekosBest(action) {
-    const response = await gifHttp.get(`https://nekos.best/api/v2/${action}`);
+    const category = resolveNekosCategory(action);
+    const endpoints = await getNekosEndpoints();
+    if (endpoints.size && !endpoints.has(category)) {
+        return null;
+    }
+    const response = await gifHttp.get(`https://nekos.best/api/v2/${category}`);
     const row = response?.data?.results?.[0];
     const url = row?.url || null;
     const source = row?.anime_name?.trim() || null;
@@ -424,36 +480,61 @@ async function resolveGif(cacheKey, providers, options = {}) {
     return request;
 }
 
-async function fetchInteractionGif(action) {
-    const cacheKey = `action:${action}`;
+async function fetchFromPurrbot(action) {
+    const category = String(action || '').trim().toLowerCase();
+    if (!category) return null;
+    const response = await gifHttp.get(`https://api.purrbot.site/v2/img/sfw/${category}/gif`, {
+        validateStatus: (status) => status >= 200 && status < 500
+    });
+    const url = response?.data?.link || response?.data?.url || null;
+    return url ? { url, source: null } : null;
+}
 
-    // Preferir nekos.best: trae anime_name para el footer en /hug, /pat, devoluciones, etc.
-    for (let tryN = 0; tryN < 2; tryN += 1) {
+async function fetchInteractionGif(action) {
+    const meta = getActionMeta(action);
+    // Categoría “real” del comando (otaku/purrbot/waifu/tenor). No usar alias de nekos aquí.
+    const reaction = String(meta?.gif || action || '').trim().toLowerCase();
+    const nekosCategory = resolveNekosCategory(action);
+    const cacheKey = `action:${reaction}`;
+    let nekosFallback = null;
+
+    // Preferir nekos.best solo si tiene esa reacción (trae anime_name).
+    // Nunca mapear lick→peck/kiss: el GIF tiene que ser de la acción pedida.
+    for (let tryN = 0; tryN < 5; tryN += 1) {
         try {
             const fromNekos = await fetchFromNekosBest(action);
             if (!fromNekos?.url) break;
             const hasAnime = Boolean(String(fromNekos.source || '').trim());
-            if (hasAnime && !isRecentGif(cacheKey, fromNekos.url)) {
+            if (!hasAnime) {
+                if (!nekosFallback) nekosFallback = fromNekos;
+                continue;
+            }
+            if (!isRecentGif(cacheKey, fromNekos.url) || tryN >= 2) {
                 rememberGif(cacheKey, fromNekos);
                 return fromNekos;
             }
-            if (hasAnime && tryN === 1) {
-                rememberGif(cacheKey, fromNekos);
-                return fromNekos;
-            }
-            if (hasAnime) continue;
-            break;
         } catch {
             break;
         }
     }
 
-    return resolveGif(cacheKey, [
-        () => fetchFromNekosBest(action),
-        () => fetchFromOtakuGifs(action),
-        () => fetchFromWaifuPics(action),
-        () => fetchFromTenor(action)
+    // Sin nekos (p. ej. lick): priorizar APIs con esa reacción real; Tenor puede aportar título/anime.
+    const resolved = await resolveGif(cacheKey, [
+        () => fetchFromOtakuGifs(reaction),
+        () => fetchFromPurrbot(reaction),
+        () => fetchFromWaifuPics(reaction),
+        () => fetchFromTenor(action),
+        () => fetchFromNekosBest(action)
     ], { preferSource: true });
+
+    if (String(resolved?.source || '').trim()) return resolved;
+    if (resolved?.url) return resolved;
+    // Solo reutilizar nekos sin anime si era la misma categoría (no un alias distinto).
+    if (nekosFallback?.url && nekosCategory === reaction) {
+        rememberGif(cacheKey, nekosFallback);
+        return nekosFallback;
+    }
+    return resolved || { url: null, source: null };
 }
 
 async function fetchSearchGif(query) {
@@ -526,7 +607,7 @@ async function handleReturnInteraction(interaction) {
     const embed = new EmbedBuilder()
         .setColor(config.embedColor)
         .setTitle(`${meta.title} (Devolución)`)
-        .setDescription(`<@${interaction.user.id}> ${meta.verb} a <@${parsed.authorId}>`);
+        .setDescription(meta.line(`<@${interaction.user.id}>`, `<@${parsed.authorId}>`));
 
     if (Number.isFinite(counts?.total) && Number.isFinite(counts?.actionCount)) {
         embed.addFields({
@@ -559,6 +640,7 @@ async function handleReturnInteraction(interaction) {
 }
 
 module.exports = {
+    ACTIONS,
     getActionMeta,
     fetchInteractionGif,
     fetchSearchGif,

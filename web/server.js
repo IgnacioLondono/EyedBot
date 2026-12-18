@@ -3979,16 +3979,6 @@ app.get('/api/admin/main-bot/guild-control', requireOwner, async (req, res) => {
     }
 });
 
-function removeDiscordCommandPayloads(client) {
-    const collection = client?.commands;
-    if (!collection || typeof collection?.values !== 'function') return [];
-    const payloads = [];
-    for (const command of collection.values()) {
-        if (command?.data?.toJSON) payloads.push(command.data.toJSON());
-    }
-    return payloads;
-}
-
 async function applyGuildCommandsOnDiscord(client, guildId, commandsDisabled) {
     if (!client?.user?.id) {
         return { applied: false, reason: 'Bot principal no disponible' };
@@ -3998,16 +3988,46 @@ async function applyGuildCommandsOnDiscord(client, guildId, commandsDisabled) {
         return { applied: false, reason: 'El bot no está en ese servidor' };
     }
     try {
+        const { REST, Routes } = require('discord.js');
+        const { registerGuildCommands } = require('../src/utils/slash-command-register');
+        const {
+            collectCommandPayloadsFromClient,
+            resolveSlashPayloadsForRegister
+        } = require('../src/utils/slash-command-limit');
+        const token = String(process.env.DISCORD_TOKEN || '').trim();
+        if (!token) {
+            return { applied: false, reason: 'Falta DISCORD_TOKEN' };
+        }
+
+        const rest = new REST({
+            version: '10',
+            timeout: Math.max(10_000, Number.parseInt(process.env.DISCORD_REST_TIMEOUT_MS || '20000', 10) || 20_000),
+            retries: Math.max(0, Number.parseInt(process.env.DISCORD_REST_RETRIES || '3', 10) || 3)
+        }).setToken(token);
+        const appId = String(client.user.id);
+
         if (commandsDisabled) {
-            await guild.commands.set([]);
+            await rest.put(Routes.applicationGuildCommands(appId, guildId), { body: [] });
             return { applied: true, action: 'clear', total: 0 };
         }
-        const payloads = removeDiscordCommandPayloads(client);
-        const result = await guild.commands.set(payloads);
+
+        // Mismo camino que el arranque: tope 100 + bulk/incremental (evita dejar el guild en 0).
+        const payloads = resolveSlashPayloadsForRegister(collectCommandPayloadsFromClient(client));
+        const result = await registerGuildCommands(rest, appId, String(guildId), payloads, {
+            bulkTimeoutMs: 120000,
+            settleMs: 12000,
+            timeoutMs: 20000
+        });
+        const ok = Number(result?.total || 0) >= payloads.length && Number(result?.failed || 0) === 0;
         return {
-            applied: true,
+            applied: ok,
             action: 'restore',
-            total: Array.isArray(result) ? result.length : payloads.length
+            total: Number(result?.total || 0),
+            expected: payloads.length,
+            mode: result?.mode || null,
+            reason: ok
+                ? null
+                : `Registro incompleto: ${result?.total || 0}/${payloads.length}`
         };
     } catch (error) {
         console.error(`⚠️ No se pudo aplicar slash en Discord (guild ${guildId}):`, error?.message || error);

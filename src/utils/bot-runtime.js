@@ -23,6 +23,10 @@ const guildActivityStore = require('./guild-activity-store');
 const { handleDisboardBumpMessage } = require('./bump-reminder-scheduler');
 const { handleGiveawayButton } = require('./giveaway-service');
 const { registerGuildCommands: syncGuildSlashCommands } = require('./slash-command-register');
+const {
+    DISABLED_SLASH_COMMANDS,
+    resolveSlashPayloadsForRegister
+} = require('./slash-command-limit');
 
 const MUSIC_ENABLED = (process.env.MUSIC_ENABLED || 'false').toLowerCase() === 'true';
 const SLOW_COMMAND_WARN_MS = Math.max(250, Number.parseInt(process.env.SLOW_COMMAND_WARN_MS || '1200', 10));
@@ -30,10 +34,9 @@ const COMMAND_REGISTER_RETRIES = Math.max(1, Number.parseInt(process.env.COMMAND
 const COMMAND_REGISTER_RETRY_DELAY_MS = Math.max(1000, Number.parseInt(process.env.COMMAND_REGISTER_RETRY_DELAY_MS || '5000', 10));
 const COMMAND_REGISTER_PER_GUILD_TIMEOUT_MS = Number.parseInt(process.env.COMMAND_REGISTER_PER_GUILD_TIMEOUT_MS || '0', 10);
 
-const DISABLED_SLASH_COMMANDS = new Set(['voznombre', 'vozprivado']);
 const MODERATION_COMMAND_NAMES = new Set([
     'announce', 'ban', 'clear', 'clearwarns', 'dm', 'kick', 'lock', 'mute', 'nick',
-    'purge', 'role', 'slowmode', 'unban', 'unlock', 'unmute', 'vozocultar', 'warn', 'warnings'
+    'purge', 'role', 'slowmode', 'unban', 'unlock', 'unmute', 'warn', 'warnings'
 ]);
 
 function canUseModerationCommands(interaction) {
@@ -92,7 +95,7 @@ function loadBotCommands(client) {
         }
     }
 
-    return commandPayloads;
+    return resolveSlashPayloadsForRegister(commandPayloads);
 }
 
 async function registerSlashCommandsForClient(client, token, commandPayloads, options = {}) {
@@ -151,7 +154,12 @@ async function executeChatInputCommand(interaction, client) {
     const command = client.commands.get(interaction.commandName);
     if (!command) return;
 
-    if (MODERATION_COMMAND_NAMES.has(interaction.commandName) && !canUseModerationCommands(interaction)) {
+    const isVozOcultar = interaction.commandName === 'voz'
+        && interaction.options?.getSubcommand?.(false) === 'ocultar';
+    if (
+        (MODERATION_COMMAND_NAMES.has(interaction.commandName) || isVozOcultar)
+        && !canUseModerationCommands(interaction)
+    ) {
         await safeReply(interaction, {
             content: '❌ Solo moderadores o administradores pueden usar este comando.',
             flags: 64

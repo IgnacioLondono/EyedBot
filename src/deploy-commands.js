@@ -6,10 +6,10 @@ require('dotenv').config();
 const token = process.env.DISCORD_TOKEN;
 const clientId = process.env.CLIENT_ID;
 const guildId = process.env.GUILD_ID;
-const DISABLED_SLASH_COMMANDS = new Set([
-    'voznombre',
-    'vozprivado'
-]);
+const {
+    DISABLED_SLASH_COMMANDS,
+    resolveSlashPayloadsForRegister
+} = require('./utils/slash-command-limit');
 
 if (!token) {
     console.error('❌ Falta DISCORD_TOKEN en .env');
@@ -68,7 +68,7 @@ if (REGISTER_MUSIC) {
     }
 }
 
-commands.push(...byName.values());
+commands.push(...resolveSlashPayloadsForRegister([...byName.values()]));
 
 const rest = new REST({ version: '10' }).setToken(token);
 
