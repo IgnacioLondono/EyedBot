@@ -1132,6 +1132,10 @@ app.use('/uploads', express.static(uploadsRoot, {
         res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        // Evita heredar COOP de helmet en assets estáticos (rompe <img>/<image> en algunos navegadores).
+        res.removeHeader('Cross-Origin-Opener-Policy');
+        res.removeHeader('Origin-Agent-Cluster');
     }
 }));
 
@@ -3549,6 +3553,63 @@ app.get('/api/showcase/gif/:action', async (req, res) => {
     }
 });
 
+/** Proxy same-origin de avatares Discord (ruleta SVG / Edge tracking prevention). */
+app.get('/api/media/discord-avatar/:userId', async (req, res) => {
+    try {
+        const userId = String(req.params.userId || '').trim();
+        if (!/^\d{5,32}$/.test(userId)) {
+            return res.status(400).send('invalid userId');
+        }
+
+        let hash = String(req.query.hash || '').trim();
+        const size = Math.max(16, Math.min(512, Number.parseInt(String(req.query.size || '128'), 10) || 128));
+
+        if (!hash) {
+            const client = getBotClient();
+            const cached = client?.users?.cache?.get(userId);
+            if (cached?.avatar) {
+                hash = String(cached.avatar);
+            } else if (client) {
+                const user = await client.users.fetch(userId).catch(() => null);
+                if (user?.avatar) hash = String(user.avatar);
+            }
+        }
+
+        let sourceUrl;
+        if (hash && /^[a-zA-Z0-9_]+$/.test(hash)) {
+            const ext = hash.startsWith('a_') ? 'gif' : 'png';
+            sourceUrl = `https://cdn.discordapp.com/avatars/${userId}/${hash}.${ext}?size=${size}`;
+        } else {
+            let index = 0;
+            try {
+                index = Number(BigInt(userId) % 6n);
+            } catch {
+                index = 0;
+            }
+            sourceUrl = `https://cdn.discordapp.com/embed/avatars/${index}.png`;
+        }
+
+        const imgRes = await axios.get(sourceUrl, {
+            timeout: 12000,
+            responseType: 'arraybuffer',
+            headers: {
+                'User-Agent': 'EyedBotPanel/1.0',
+                Accept: 'image/png,image/gif,image/webp,image/*,*/*'
+            },
+            validateStatus: (status) => status >= 200 && status < 400
+        });
+
+        res.setHeader('Content-Type', imgRes.headers['content-type'] || 'image/png');
+        res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        return res.send(Buffer.from(imgRes.data));
+    } catch (error) {
+        console.error('Error en /api/media/discord-avatar:', error?.message || error);
+        return res.status(502).send('avatar unavailable');
+    }
+});
+
 app.get('/api/about-overview', (req, res) => {
     const totalServers = getBotClient()?.guilds?.cache?.size || 0;
     const totalCommands = getBotClient()?.commands?.size || 0;
@@ -4974,6 +5035,14 @@ app.post('/api/guild/:guildId/giveaways/:giveawayId/reroll', requireAuth, async 
     }
 });
 
+function discordAvatarProxyPath(userId, avatarHash = '') {
+    const id = String(userId || '').trim();
+    if (!id) return '';
+    const hash = String(avatarHash || '').trim();
+    const qs = hash ? `?hash=${encodeURIComponent(hash)}` : '';
+    return `/api/media/discord-avatar/${encodeURIComponent(id)}${qs}`;
+}
+
 async function buildGiveawayWheelPayload(guildId, giveaway) {
     const client = getBotClient();
     const guild = client?.guilds?.cache?.get(guildId)
@@ -4981,13 +5050,18 @@ async function buildGiveawayWheelPayload(guildId, giveaway) {
     const entryIds = Array.isArray(giveaway?.entries) ? giveaway.entries.map(String) : [];
     const entries = [];
     for (const userId of entryIds) {
-        let name = userId;
-        if (guild) {
-            const member = guild.members.cache.get(userId)
-                || await guild.members.fetch(userId).catch(() => null);
-            name = member?.displayName || member?.user?.username || userId;
-        }
-        entries.push({ id: userId, name });
+        const profile = guild
+            ? await resolveGuildMemberProfile(guild, userId)
+            : { id: userId, tag: userId, username: userId, avatar: null };
+        // Misma origen: evita que Edge/Tracking Prevention bloquee cdn.discordapp.com en <image> SVG.
+        const avatar = discordAvatarProxyPath(userId) || profile.avatar || null;
+        entries.push({
+            id: userId,
+            name: profile.tag || profile.username || userId,
+            username: profile.username || profile.tag || userId,
+            avatar,
+            avatarUrl: avatar
+        });
     }
     return {
         total: entries.length,
@@ -4996,7 +5070,8 @@ async function buildGiveawayWheelPayload(guildId, giveaway) {
         winners: Array.isArray(giveaway?.winners) ? giveaway.winners.map(String) : [],
         requirements: {
             requiredRoleId: giveaway?.requiredRoleId || ''
-        }
+        },
+        imageUrl: giveaway?.imageUrl || ''
     };
 }
 
