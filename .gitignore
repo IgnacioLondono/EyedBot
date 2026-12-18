@@ -13,7 +13,7 @@ web/node_modules/
 logs/
 *.log.*
 backups/
-data/
+/data/
 
 # Archivos del sistema
 .DS_Store
