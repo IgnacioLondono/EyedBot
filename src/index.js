@@ -37,6 +37,10 @@ const { startBumpReminderScheduler, stopBumpReminderScheduler, handleDisboardBum
 const { startEventsGiveawaysScheduler, stopEventsGiveawaysScheduler, handleGiveawayButton } = require('./utils/giveaway-service');
 const { startWeeklySummaryScheduler, stopWeeklySummaryScheduler } = require('./utils/weekly-summary-service');
 const { startTempRolesScheduler, stopTempRolesScheduler } = require('./utils/temp-roles-service');
+const {
+    startMcLiveStatusScheduler,
+    stopMcLiveStatusScheduler
+} = require('./utils/mc-live-status-service');
 const presenceStore = require('./utils/presence-store');
 const { attachPresenceTracking, seedPresencesFromClient } = require('./events/presence-tracker');
 const {
@@ -434,6 +438,7 @@ client.once('clientReady', async () => {
     startEventsGiveawaysScheduler(client);
     startWeeklySummaryScheduler(client);
     startTempRolesScheduler(client);
+    startMcLiveStatusScheduler(client);
     seedPresencesFromClient(client);
 
     console.log('🔄 Registrando comandos slash en segundo plano (el bot sigue operativo)...');
@@ -848,6 +853,7 @@ async function gracefulShutdown(signal) {
         stopBumpReminderScheduler();
         stopWeeklySummaryScheduler();
         stopTempRolesScheduler();
+        stopMcLiveStatusScheduler();
         presenceStore.stopPresenceCacheCleanup();
         try {
             require('./utils/tts-voice-manager').disconnectAll('shutdown');
