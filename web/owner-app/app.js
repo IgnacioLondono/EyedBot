@@ -1,5 +1,7 @@
 const STORAGE_KEY = 'eyedbot.ownerApp.apiBase';
+const VERSION_KEY = 'eyedbot.ownerApp.versionBuild';
 const SAMPLE_RATE = 48000;
+const VERSION_POLL_MS = 60_000;
 
 const els = {
   auth: document.getElementById('view-auth'),
@@ -45,7 +47,10 @@ const state = {
   botsCache: [],
   voiceGuilds: [],
   voiceChannels: [],
-  guildIcons: new Map()
+  guildIcons: new Map(),
+  appVersion: null,
+  updateReady: false,
+  waitingWorker: null
 };
 
 let toastTimer = null;
@@ -1189,10 +1194,13 @@ function bindEvents() {
   });
 
   document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState === 'visible' && state.listening) {
-      await state.audio?.unlock();
-      await requestWakeLock();
-      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+    if (document.visibilityState === 'visible') {
+      checkForUpdates({ silent: true }).catch(() => {});
+      if (state.listening) {
+        await state.audio?.unlock();
+        await requestWakeLock();
+        if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+      }
     }
   });
 
@@ -1208,18 +1216,165 @@ function bindEvents() {
     state.deferredInstall = null;
     document.getElementById('btnInstall').classList.add('hidden');
   });
+
+  document.getElementById('btnCheckUpdate')?.addEventListener('click', () => {
+    checkForUpdates({ silent: false }).catch(() => {});
+  });
+  document.getElementById('btnApplyUpdate')?.addEventListener('click', () => applyUpdate());
+}
+
+function renderVersionInfo(meta) {
+  if (!meta) return;
+  const versionLabel = document.getElementById('versionLabel');
+  const buildLabel = document.getElementById('buildLabel');
+  const channelLabel = document.getElementById('channelLabel');
+  const notes = document.getElementById('versionNotes');
+  if (versionLabel) versionLabel.textContent = meta.version || '—';
+  if (buildLabel) buildLabel.textContent = String(meta.build ?? '—');
+  if (channelLabel) channelLabel.textContent = meta.channel || 'stable';
+  if (notes) notes.textContent = meta.notes || '';
+}
+
+function showUpdateBanner(meta) {
+  const banner = document.getElementById('updateBanner');
+  const text = document.getElementById('updateBannerText');
+  if (!banner) return;
+  if (text) {
+    text.textContent = meta?.notes
+      ? `${meta.version || ''} (build ${meta.build}). ${meta.notes}`
+      : `Build ${meta?.build ?? ''} lista para aplicar.`;
+  }
+  banner.classList.remove('hidden');
+}
+
+function hideUpdateBanner() {
+  document.getElementById('updateBanner')?.classList.add('hidden');
+}
+
+async function fetchVersionMeta() {
+  const response = await fetch(apiUrl('/owner-app/version.json'), {
+    cache: 'no-store',
+    credentials: 'omit'
+  });
+  if (!response.ok) throw new Error('No se pudo leer version.json');
+  return response.json();
+}
+
+function applyUpdate() {
+  const remoteBuild = Number(state.appVersion?.build) || 0;
+  if (remoteBuild) localStorage.setItem(VERSION_KEY, String(remoteBuild));
+  const reload = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('_v', String(Date.now()));
+    window.location.replace(url.toString());
+  };
+  if (state.waitingWorker) {
+    state.waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    setTimeout(reload, 250);
+    return;
+  }
+  if (navigator.serviceWorker?.controller) {
+    navigator.serviceWorker.controller.postMessage({ type: 'SKIP_WAITING' });
+  }
+  reload();
+}
+
+async function checkForUpdates({ silent = true } = {}) {
+  try {
+    if (navigator.serviceWorker?.getRegistration) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      await reg?.update();
+    }
+    const meta = await fetchVersionMeta();
+    state.appVersion = meta;
+    renderVersionInfo(meta);
+    const remoteBuild = Number(meta.build) || 0;
+    const localBuild = Number(localStorage.getItem(VERSION_KEY) || 0) || 0;
+
+    if (!localBuild) {
+      localStorage.setItem(VERSION_KEY, String(remoteBuild));
+      hideUpdateBanner();
+      if (!silent) showToast(`Versión actual: ${meta.version} (build ${remoteBuild})`);
+      return meta;
+    }
+
+    if (remoteBuild > localBuild) {
+      state.updateReady = true;
+      showUpdateBanner(meta);
+      if (!silent || meta.forceReload) {
+        showToast(`Nueva versión ${meta.version} (build ${remoteBuild})`);
+      }
+      if (meta.forceReload && document.visibilityState === 'visible' && !state.listening) {
+        // Auto-aplica si no hay audio en vivo.
+        localStorage.setItem(VERSION_KEY, String(remoteBuild));
+        applyUpdate();
+      }
+      return meta;
+    }
+
+    localStorage.setItem(VERSION_KEY, String(remoteBuild));
+    hideUpdateBanner();
+    if (!silent) showToast('Ya tienes la última versión');
+    return meta;
+  } catch (error) {
+    if (!silent) showToast(error.message || 'No se pudo buscar actualización');
+    return null;
+  }
 }
 
 function registerServiceWorker() {
-  if (!('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  if (!('serviceWorker' in navigator)) {
+    checkForUpdates({ silent: true }).catch(() => {});
+    return;
+  }
+
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    const data = event.data || {};
+    if (data.type === 'OWNER_APP_UPDATED') {
+      state.updateReady = true;
+      showUpdateBanner({
+        version: state.appVersion?.version,
+        build: data.build,
+        notes: 'Nueva versión del shell lista.'
+      });
+    }
+  });
+
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+    .then(async (reg) => {
+      if (reg.waiting) {
+        state.waitingWorker = reg.waiting;
+        state.updateReady = true;
+        showUpdateBanner(state.appVersion || { build: 'nueva', notes: 'Hay un service worker esperando.' });
+      }
+      reg.addEventListener('updatefound', () => {
+        const worker = reg.installing;
+        if (!worker) return;
+        worker.addEventListener('statechange', () => {
+          if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+            state.waitingWorker = reg.waiting || worker;
+            state.updateReady = true;
+            showUpdateBanner(state.appVersion || { notes: 'Actualización descargada.' });
+          }
+        });
+      });
+      await checkForUpdates({ silent: true });
+    })
+    .catch(() => {
+      checkForUpdates({ silent: true }).catch(() => {});
+    });
 }
 
 setInterval(() => {
   if (state.listening && state.speakers.size) renderSpeakers();
 }, 500);
 
+setInterval(() => {
+  checkForUpdates({ silent: true }).catch(() => {});
+}, VERSION_POLL_MS);
+
 loadApiBase();
 bindEvents();
 registerServiceWorker();
 refreshAuth();
+checkForUpdates({ silent: true }).catch(() => {});

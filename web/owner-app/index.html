@@ -243,8 +243,20 @@
         </div>
       </div>
       <div class="card">
+        <h2>Versión</h2>
+        <div class="kv" id="versionKv">
+          <div><span>Versión</span><strong id="versionLabel">—</strong></div>
+          <div><span>Build</span><strong id="buildLabel">—</strong></div>
+          <div><span>Canal</span><strong id="channelLabel">—</strong></div>
+        </div>
+        <p class="muted mt" id="versionNotes">—</p>
+        <div class="row mt">
+          <button type="button" class="btn btn-sm" id="btnCheckUpdate">Buscar actualización</button>
+        </div>
+      </div>
+      <div class="card">
         <h2>App Android (APK)</h2>
-        <p class="muted">Instala el APK en tu celular para abrir EyedOwner como aplicación.</p>
+        <p class="muted">El APK abre esta misma web. Las actualizaciones del panel llegan solas; solo reinstala el APK si cambia el empaquetado nativo.</p>
         <div class="row mt">
           <a class="btn btn-ok" id="btnDownloadApk" href="./eyedbot-owner.apk" download="eyedbot-owner.apk">Descargar APK</a>
           <button type="button" class="btn btn-primary hidden" id="btnInstall">Instalar PWA</button>
@@ -288,6 +300,14 @@
       Más
     </button>
   </nav>
+
+  <div id="updateBanner" class="update-banner hidden" role="status">
+    <div>
+      <strong>Nueva versión disponible</strong>
+      <p class="muted" id="updateBannerText">Hay una actualización del panel owner.</p>
+    </div>
+    <button type="button" class="btn btn-primary btn-sm" id="btnApplyUpdate">Actualizar</button>
+  </div>
 
   <div id="toast" class="toast hidden" role="status"></div>
   <script type="module" src="./app.js"></script>

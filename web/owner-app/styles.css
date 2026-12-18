@@ -402,6 +402,26 @@ input:focus, select:focus {
 
 .hidden { display: none !important; }
 
+.update-banner {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  top: calc(10px + var(--safe-top));
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  background: rgba(24, 16, 48, 0.96);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(12px);
+}
+.update-banner strong { display: block; font-size: 0.9rem; }
+.update-banner .muted { margin: 2px 0 0; font-size: 0.78rem; }
+
 .toast {
   position: fixed;
   left: 12px;
