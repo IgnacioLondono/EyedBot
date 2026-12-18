@@ -7,8 +7,8 @@
   "scope": "/owner-app/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0b1020",
-  "theme_color": "#0b1020",
+  "background_color": "#08070f",
+  "theme_color": "#08070f",
   "lang": "es",
   "dir": "ltr",
   "icons": [

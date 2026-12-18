@@ -42,7 +42,10 @@ const state = {
   webConfig: null,
   usersCache: [],
   guildControlCache: [],
-  botsCache: []
+  botsCache: [],
+  voiceGuilds: [],
+  voiceChannels: [],
+  guildIcons: new Map()
 };
 
 let toastTimer = null;
@@ -53,6 +56,60 @@ function escapeHtml(value) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function discordAvatarUrl(userId, avatar, size = 128) {
+  const id = String(userId || '').trim();
+  if (!id) return 'https://cdn.discordapp.com/embed/avatars/0.png';
+  const raw = String(avatar || '').trim();
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw) {
+    const ext = raw.startsWith('a_') ? 'gif' : 'png';
+    return `https://cdn.discordapp.com/avatars/${id}/${raw}.${ext}?size=${size}`;
+  }
+  try {
+    const index = Number(BigInt(id) % BigInt(6));
+    return `https://cdn.discordapp.com/embed/avatars/${index}.png`;
+  } catch {
+    return 'https://cdn.discordapp.com/embed/avatars/0.png';
+  }
+}
+
+function discordGuildIconUrl(guildId, icon, size = 128) {
+  const id = String(guildId || '').trim();
+  const raw = String(icon || '').trim();
+  if (!id) return '';
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (!raw) return '';
+  const ext = raw.startsWith('a_') ? 'gif' : 'png';
+  return `https://cdn.discordapp.com/icons/${id}/${raw}.${ext}?size=${size}`;
+}
+
+function rememberGuildIcon(guildId, iconOrUrl) {
+  const id = String(guildId || '').trim();
+  if (!id) return;
+  const url = /^https?:\/\//i.test(String(iconOrUrl || ''))
+    ? String(iconOrUrl)
+    : discordGuildIconUrl(id, iconOrUrl);
+  if (url) state.guildIcons.set(id, url);
+}
+
+function guildIcon(guildId) {
+  return state.guildIcons.get(String(guildId || '')) || '';
+}
+
+function imgTag(src, { round = false, size = '', fallback = 'EB' } = {}) {
+  if (src) {
+    const cls = `avatar${round ? ' round' : ''}${size ? ` ${size}` : ''}`;
+    return `<img class="${cls}" src="${escapeHtml(src)}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling&&(this.nextElementSibling.style.display='grid')" /><span class="avatar avatar-fallback${round ? ' round' : ''}${size ? ` ${size}` : ''}" style="display:none">${escapeHtml(fallback)}</span>`;
+  }
+  return `<span class="avatar avatar-fallback${round ? ' round' : ''}${size ? ` ${size}` : ''}">${escapeHtml(fallback)}</span>`;
+}
+
+function initials(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'EB';
+  return parts.slice(0, 2).map((p) => p[0]).join('').toUpperCase();
 }
 
 function normalizeBase(raw) {
@@ -200,10 +257,24 @@ async function refreshAuth() {
       return;
     }
     const tag = state.user.global_name || state.user.username || state.user.id;
-    els.accountLine.textContent = `${tag} · ${state.user.id}`;
+    const avatar = discordAvatarUrl(state.user.id, state.user.avatar || state.user.avatarUrl);
+    els.accountLine.textContent = `${state.user.id}`;
+    const accountName = document.getElementById('accountName');
+    if (accountName) accountName.textContent = tag;
+    const accountAvatar = document.getElementById('accountAvatar');
+    if (accountAvatar) {
+      accountAvatar.src = avatar;
+      accountAvatar.alt = tag;
+    }
+    document.getElementById('userChip')?.classList.remove('hidden');
+    const chipAvatar = document.getElementById('userChipAvatar');
+    const chipName = document.getElementById('userChipName');
+    if (chipAvatar) chipAvatar.src = avatar;
+    if (chipName) chipName.textContent = tag;
     els.headerSub.textContent = tag;
     setPill(els.connPill, 'ok', 'Owner');
     showAuthedUi(true);
+    warmGuildIcons().catch(() => {});
     await loadVoiceGuilds();
   } catch (error) {
     showAuthedUi(false);
@@ -223,46 +294,93 @@ function logout() {
 }
 
 /* ---------------- Audio ---------------- */
+async function warmGuildIcons() {
+  try {
+    const data = await api('/api/admin/main-bot/guild-control');
+    const guilds = Array.isArray(data.guilds) ? data.guilds : [];
+    guilds.forEach((g) => rememberGuildIcon(g.guildId || g.id, g.iconUrl || g.icon));
+  } catch {
+    // opcional
+  }
+}
+
+function renderGuildPicker() {
+  const box = document.getElementById('guildPicker');
+  const selected = document.getElementById('guildSelect').value;
+  if (!state.voiceGuilds.length) {
+    box.innerHTML = '<p class="muted">Sin servidores.</p>';
+    return;
+  }
+  box.innerHTML = state.voiceGuilds.map((g) => {
+    const icon = guildIcon(g.id) || discordGuildIconUrl(g.id, g.icon);
+    const active = String(selected) === String(g.id);
+    return `<button type="button" class="picker-card ${active ? 'selected' : ''}" data-guild-pick="${escapeHtml(g.id)}">
+      ${imgTag(icon, { fallback: initials(g.name) })}
+      <div><strong>${escapeHtml(g.name)}</strong><div class="meta">${escapeHtml(g.id)}</div></div>
+    </button>`;
+  }).join('');
+}
+
+function renderChannelPicker() {
+  const box = document.getElementById('channelPicker');
+  const selected = document.getElementById('channelSelect').value;
+  if (!document.getElementById('guildSelect').value) {
+    box.innerHTML = '<p class="muted">Elige un servidor.</p>';
+    return;
+  }
+  if (!state.voiceChannels.length) {
+    box.innerHTML = '<p class="muted">Sin canales de voz.</p>';
+    return;
+  }
+  box.innerHTML = state.voiceChannels.map((ch) => {
+    const count = Number(ch.memberCount || ch.members || 0);
+    const tags = [];
+    if (count > 0) tags.push(`${count} conectado${count === 1 ? '' : 's'}`);
+    if (ch.botConnected) tags.push('bot');
+    if (ch.ttsSession) tags.push('TTS');
+    const active = String(selected) === String(ch.id);
+    return `<button type="button" class="picker-card ${active ? 'selected' : ''}" data-channel-pick="${escapeHtml(ch.id)}">
+      <span class="avatar avatar-fallback">${ch.type === 'stage' ? 'S' : 'V'}</span>
+      <div><strong>${escapeHtml(ch.name)}</strong><div class="meta">${escapeHtml(tags.join(' · ') || 'vacío')}</div></div>
+    </button>`;
+  }).join('');
+}
+
 async function loadVoiceGuilds() {
-  const select = document.getElementById('guildSelect');
-  select.innerHTML = '<option value="">Cargando servidores…</option>';
+  const box = document.getElementById('guildPicker');
+  box.innerHTML = '<p class="muted">Cargando servidores…</p>';
+  document.getElementById('guildSelect').value = '';
+  document.getElementById('channelSelect').value = '';
+  state.voiceChannels = [];
+  renderChannelPicker();
   try {
     const data = await api('/api/owner/voice-monitor/guilds');
-    const guilds = Array.isArray(data.guilds) ? data.guilds : [];
-    select.innerHTML = guilds.length
-      ? '<option value="">Elige un servidor</option>' + guilds.map((g) =>
-        `<option value="${escapeHtml(g.id)}">${escapeHtml(g.name)}</option>`).join('')
-      : '<option value="">Sin servidores</option>';
+    state.voiceGuilds = Array.isArray(data.guilds) ? data.guilds : [];
+    state.voiceGuilds.forEach((g) => rememberGuildIcon(g.id, g.iconUrl || g.icon));
+    renderGuildPicker();
   } catch (error) {
-    select.innerHTML = '<option value="">Error al cargar</option>';
+    box.innerHTML = `<p class="muted">${escapeHtml(error.message)}</p>`;
     showToast(error.message);
   }
 }
 
 async function loadVoiceChannels(guildId) {
-  const select = document.getElementById('channelSelect');
-  select.disabled = !guildId;
+  document.getElementById('guildSelect').value = guildId || '';
+  document.getElementById('channelSelect').value = '';
+  renderGuildPicker();
+  const box = document.getElementById('channelPicker');
   if (!guildId) {
-    select.innerHTML = '<option value="">Elige un servidor</option>';
+    state.voiceChannels = [];
+    renderChannelPicker();
     return;
   }
-  select.innerHTML = '<option value="">Cargando canales…</option>';
+  box.innerHTML = '<p class="muted">Cargando canales…</p>';
   try {
     const data = await api(`/api/owner/voice-monitor/guilds/${encodeURIComponent(guildId)}/channels`);
-    const channels = Array.isArray(data.channels) ? data.channels : [];
-    select.innerHTML = channels.length
-      ? '<option value="">Elige un canal</option>' + channels.map((ch) => {
-        const count = Number(ch.memberCount || ch.members || 0);
-        const tags = [];
-        if (count > 0) tags.push(`${count}`);
-        if (ch.botConnected) tags.push('bot');
-        if (ch.ttsSession) tags.push('TTS');
-        const suffix = tags.length ? ` (${tags.join(' · ')})` : '';
-        return `<option value="${escapeHtml(ch.id)}">${escapeHtml(ch.name)}${escapeHtml(suffix)}</option>`;
-      }).join('')
-      : '<option value="">Sin canales de voz</option>';
+    state.voiceChannels = Array.isArray(data.channels) ? data.channels : [];
+    renderChannelPicker();
   } catch (error) {
-    select.innerHTML = '<option value="">Error al cargar</option>';
+    box.innerHTML = `<p class="muted">${escapeHtml(error.message)}</p>`;
     showToast(error.message);
   }
 }
@@ -376,7 +494,12 @@ function renderSpeakers() {
   const now = Date.now();
   box.innerHTML = [...state.speakers.values()].map((sp) => {
     const active = now - (sp.lastHeard || 0) < 800;
-    return `<div class="speaker ${active ? 'active' : ''}"><span>${escapeHtml(sp.name || `Hablante ${sp.id}`)}</span><span class="muted">${active ? 'hablando' : 'quieto'}</span></div>`;
+    const name = sp.name || `Hablante ${sp.id}`;
+    const avatar = sp.avatarUrl || (sp.userId ? discordAvatarUrl(sp.userId, sp.avatar) : '');
+    return `<div class="speaker ${active ? 'active' : ''}">
+      <div class="item-main">${imgTag(avatar, { round: true, size: 'sm', fallback: initials(name) })}<span>${escapeHtml(name)}</span></div>
+      <span class="muted">${active ? 'hablando' : 'quieto'}</span>
+    </div>`;
   }).join('');
 }
 
@@ -607,16 +730,29 @@ function renderUsers(filter = '') {
   list.innerHTML = users.map((u) => {
     const name = u.globalName || u.username || u.userId;
     const billing = u.billing?.active ? 'EyedPlus+' : (u.billing?.status || 'inactive');
+    const avatar = u.avatarUrl || discordAvatarUrl(u.userId, u.avatar);
+    const guilds = (u.managedGuilds?.length ? u.managedGuilds : u.guilds || []).slice(0, 4);
+    guilds.forEach((g) => rememberGuildIcon(g.id, g.iconUrl || g.icon));
+    const guildStrip = guilds.length
+      ? `<div class="row" style="margin-top:8px">${guilds.map((g) => {
+        const icon = g.iconUrl || guildIcon(g.id) || discordGuildIconUrl(g.id, g.icon);
+        return `<span class="pill" title="${escapeHtml(g.name)}">${imgTag(icon, { size: 'sm', fallback: initials(g.name) })} <span>${escapeHtml(g.name)}</span></span>`;
+      }).join('')}</div>`
+      : '';
     return `
       <div class="item" data-user="${escapeHtml(u.userId)}">
         <div class="item-head">
-          <div>
-            <strong>${escapeHtml(name)}</strong>
-            <div class="muted">${escapeHtml(u.userId)} · ${escapeHtml(u.loginCount || 0)} accesos · ${escapeHtml(u.managedGuildCount || u.guildCount || 0)} guilds</div>
-            <div class="muted">Último: ${escapeHtml(formatDate(u.lastLoginAt))}</div>
+          <div class="item-main">
+            ${imgTag(avatar, { round: true, fallback: initials(name) })}
+            <div>
+              <strong>${escapeHtml(name)}</strong>
+              <div class="muted">${escapeHtml(u.userId)} · ${escapeHtml(u.loginCount || 0)} accesos · ${escapeHtml(u.managedGuildCount || u.guildCount || 0)} guilds</div>
+              <div class="muted">Último: ${escapeHtml(formatDate(u.lastLoginAt))}</div>
+            </div>
           </div>
           <span class="pill ${u.billing?.active ? 'ok' : ''}">${escapeHtml(billing)}</span>
         </div>
+        ${guildStrip}
         <div class="item-actions">
           <button type="button" class="btn btn-sm btn-ok" data-bill="grant">Plus 30d</button>
           <button type="button" class="btn btn-sm" data-bill="trial">Prueba 7d</button>
@@ -745,19 +881,28 @@ function renderBots() {
   chatSelect.innerHTML = '<option value="">Elige un bot</option>' + bots.map((b) =>
     `<option value="${escapeHtml(b.id)}">${escapeHtml(b.label || b.slug || b.id)}</option>`).join('');
 
-  list.innerHTML = bots.map((b) => `
+  list.innerHTML = bots.map((b) => {
+    const name = b.label || b.slug || b.username || b.id;
+    const avatar = b.avatarUrl || (b.clientId || b.applicationId
+      ? discordAvatarUrl(b.clientId || b.applicationId, b.avatar)
+      : '');
+    return `
     <div class="item" data-bot="${escapeHtml(b.id)}">
       <div class="item-head">
-        <div>
-          <strong>${escapeHtml(b.label || b.slug || b.id)}</strong>
-          <div class="muted">${escapeHtml(b.id)} · ${escapeHtml(b.username || '—')}</div>
+        <div class="item-main">
+          ${imgTag(avatar, { round: true, fallback: initials(name) })}
+          <div>
+            <strong>${escapeHtml(name)}</strong>
+            <div class="muted">${escapeHtml(b.username || b.id)}</div>
+          </div>
         </div>
         <span class="pill ${b.panelEnabled ? 'ok' : 'warn'}">${b.panelEnabled ? 'panel on' : 'panel off'}</span>
       </div>
       <div class="item-actions">
         <button type="button" class="btn btn-sm" data-bot-action="toggle">${b.panelEnabled ? 'Desactivar panel' : 'Activar panel'}</button>
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 
 async function refreshBots() {
@@ -884,12 +1029,18 @@ function renderGuildControl(filter = '') {
     return;
   }
 
-  list.innerHTML = rows.map((g) => `
+  list.innerHTML = rows.map((g) => {
+    rememberGuildIcon(g.guildId, g.iconUrl || g.icon);
+    const icon = g.iconUrl || guildIcon(g.guildId);
+    return `
     <div class="item" data-guild="${escapeHtml(g.guildId)}">
       <div class="item-head">
-        <div>
-          <strong>${escapeHtml(g.name)}</strong>
-          <div class="muted">${escapeHtml(g.guildId)}${g.memberCount != null ? ` · ${escapeHtml(g.memberCount)} miembros` : ''}</div>
+        <div class="item-main">
+          ${imgTag(icon, { fallback: initials(g.name) })}
+          <div>
+            <strong>${escapeHtml(g.name)}</strong>
+            <div class="muted">${escapeHtml(g.guildId)}${g.memberCount != null ? ` · ${escapeHtml(g.memberCount)} miembros` : ''}</div>
+          </div>
         </div>
       </div>
       <div class="stack" style="margin-top:8px">
@@ -903,7 +1054,8 @@ function renderGuildControl(filter = '') {
           <label class="switch"><input type="checkbox" data-flag="hiddenFromPanel" ${g.hiddenFromPanel ? 'checked' : ''} /><span></span></label>
         </label>
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 
 async function refreshGuildControl() {
@@ -974,7 +1126,17 @@ function bindEvents() {
     refreshAuth();
   });
 
-  document.getElementById('guildSelect').addEventListener('change', (e) => loadVoiceChannels(e.target.value));
+  document.getElementById('guildPicker').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-guild-pick]');
+    if (!btn) return;
+    loadVoiceChannels(btn.dataset.guildPick);
+  });
+  document.getElementById('channelPicker').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-channel-pick]');
+    if (!btn) return;
+    document.getElementById('channelSelect').value = btn.dataset.channelPick;
+    renderChannelPicker();
+  });
   document.getElementById('btnStartListen').addEventListener('click', () => startListening());
   document.getElementById('btnStopListen').addEventListener('click', () => stopListening());
   document.getElementById('btnToggleDeaf').addEventListener('click', () => toggleDeaf());
