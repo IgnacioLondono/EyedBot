@@ -206,17 +206,55 @@ async function registerGuildCommands(rest, appId, guildId, commandPayloads, opti
     const forceIncremental = options.forceIncremental === true
         || getIncrementalGuildIds().includes(guildId);
     const bulkTimeoutMs = options.bulkTimeoutMs ?? DEFAULT_BULK_TIMEOUT_MS;
+    const bulkRetries = Math.max(1, Number(options.bulkRetries || 3));
 
+    // PUT reemplaza el set completo. Es obligatorio cuando el guild ya está en el tope
+    // de 100 con comandos viejos: el POST incremental no puede “meter” /accion.
     if (!forceIncremental) {
-        try {
-            const bulk = await registerGuildCommandsBulk(rest, appId, guildId, payloads, bulkTimeoutMs);
-            if (bulk.total >= payloads.length) {
-                return bulk;
+        let lastBulkError = null;
+        for (let attempt = 1; attempt <= bulkRetries; attempt++) {
+            try {
+                const bulk = await registerGuildCommandsBulk(rest, appId, guildId, payloads, bulkTimeoutMs);
+                if (bulk.total >= payloads.length) {
+                    return bulk;
+                }
+                console.warn(
+                    `⚠️ PUT slash devolvió ${bulk.total}/${payloads.length} en guild ${guildId} ` +
+                    `(intento ${attempt}/${bulkRetries}).`
+                );
+            } catch (error) {
+                lastBulkError = error;
+                console.warn(
+                    `⚠️ PUT slash falló en guild ${guildId} ` +
+                    `(intento ${attempt}/${bulkRetries}: ${error.message || error}).`
+                );
             }
-            console.warn(`⚠️ PUT slash devolvió ${bulk.total}/${payloads.length} en guild ${guildId}. Completando...`);
-        } catch (error) {
-            console.warn(`⚠️ PUT slash falló en guild ${guildId} (${error.message || error}). Completando uno a uno...`);
+            if (attempt < bulkRetries) await sleep(2000 * attempt);
         }
+
+        // Si el guild ya está lleno, incremental solo empeora (HTTP 400 tope 100).
+        try {
+            const existing = await getGuildCommands(rest, appId, guildId);
+            if (existing.length >= DISCORD_GUILD_COMMAND_LIMIT) {
+                console.warn(
+                    `⚠️ Guild ${guildId} sigue en ${existing.length}/${DISCORD_GUILD_COMMAND_LIMIT}. ` +
+                    `No se usa incremental; se necesita PUT bulk exitoso.`
+                );
+                return {
+                    mode: 'bulk-failed',
+                    total: existing.length,
+                    failed: Math.max(0, payloads.length - existing.length),
+                    created: 0,
+                    updated: 0,
+                    skipped: 0,
+                    error: lastBulkError?.message || 'PUT slash falló con guild lleno'
+                };
+            }
+        } catch {
+            // seguir a incremental solo si no pudimos leer el estado
+        }
+
+        console.warn(`⚠️ PUT slash no completó en guild ${guildId}. Completando uno a uno...`);
     }
 
     return registerGuildCommandsIncremental(rest, appId, guildId, payloads, options);

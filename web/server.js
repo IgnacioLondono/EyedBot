@@ -4011,23 +4011,20 @@ async function applyGuildCommandsOnDiscord(client, guildId, commandsDisabled) {
             return { applied: true, action: 'clear', total: 0 };
         }
 
-        // Mismo camino que el arranque: tope 100 + bulk/incremental (evita dejar el guild en 0).
+        // Mismo camino que el arranque: tope 100. Si el guild ya está lleno con
+        // comandos viejos, un POST incremental falla; por eso se hace PUT (reemplazo).
         const payloads = resolveSlashPayloadsForRegister(collectCommandPayloadsFromClient(client));
-        const result = await registerGuildCommands(rest, appId, String(guildId), payloads, {
-            bulkTimeoutMs: 120000,
-            settleMs: 12000,
-            timeoutMs: 20000
-        });
-        const ok = Number(result?.total || 0) >= payloads.length && Number(result?.failed || 0) === 0;
+        await rest.put(Routes.applicationGuildCommands(appId, String(guildId)), { body: payloads });
+        const listed = await rest.get(Routes.applicationGuildCommands(appId, String(guildId)));
+        const total = Array.isArray(listed) ? listed.length : 0;
+        const ok = total >= payloads.length;
         return {
             applied: ok,
             action: 'restore',
-            total: Number(result?.total || 0),
+            total,
             expected: payloads.length,
-            mode: result?.mode || null,
-            reason: ok
-                ? null
-                : `Registro incompleto: ${result?.total || 0}/${payloads.length}`
+            mode: 'bulk-put',
+            reason: ok ? null : `Registro incompleto: ${total}/${payloads.length}`
         };
     } catch (error) {
         console.error(`⚠️ No se pudo aplicar slash en Discord (guild ${guildId}):`, error?.message || error);
