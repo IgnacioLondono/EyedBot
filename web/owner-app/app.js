@@ -21,8 +21,9 @@ const els = {
     audio: document.getElementById('view-audio'),
     overview: document.getElementById('view-overview'),
     users: document.getElementById('view-users'),
-    web: document.getElementById('view-web'),
     bots: document.getElementById('view-bots'),
+    more: document.getElementById('view-more'),
+    web: document.getElementById('view-web'),
     guilds: document.getElementById('view-guilds'),
     logs: document.getElementById('view-logs'),
     settings: document.getElementById('view-settings')
@@ -104,11 +105,9 @@ function guildIcon(guildId) {
 }
 
 function imgTag(src, { round = false, size = '', fallback = 'EB' } = {}) {
-  if (src) {
-    const cls = `avatar${round ? ' round' : ''}${size ? ` ${size}` : ''}`;
-    return `<img class="${cls}" src="${escapeHtml(src)}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling&&(this.nextElementSibling.style.display='grid')" /><span class="avatar avatar-fallback${round ? ' round' : ''}${size ? ` ${size}` : ''}" style="display:none">${escapeHtml(fallback)}</span>`;
-  }
-  return `<span class="avatar avatar-fallback${round ? ' round' : ''}${size ? ` ${size}` : ''}">${escapeHtml(fallback)}</span>`;
+  const cls = `avatar${round ? ' round' : ''}${size ? ` ${size}` : ''}`;
+  if (!src) return `<span class="${cls} avatar-fallback">${escapeHtml(fallback)}</span>`;
+  return `<img class="${cls}" src="${escapeHtml(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-fallback="${escapeHtml(fallback)}" onerror="this.onerror=null;this.className+=' avatar-fallback';this.removeAttribute('src');this.outerHTML='<span class=\\'${cls} avatar-fallback\\'>'+this.dataset.fallback+'</span>'" />`;
 }
 
 function initials(name) {
@@ -130,8 +129,12 @@ function normalizeBase(raw) {
 }
 
 function loadApiBase() {
-  state.apiBase = normalizeBase(localStorage.getItem(STORAGE_KEY) || '');
-  els.apiBaseInput.value = state.apiBase;
+  const stored = normalizeBase(localStorage.getItem(STORAGE_KEY) || '');
+  // En APK/WebView siempre apuntamos a la API pública si no hay override.
+  const fallback = 'https://eyedbot.eyedcomun.me';
+  const onEyedHost = /eyedbot\.eyedcomun\.me$/i.test(window.location.hostname);
+  state.apiBase = stored || (onEyedHost ? '' : fallback);
+  if (els.apiBaseInput) els.apiBaseInput.value = state.apiBase || (onEyedHost ? window.location.origin : fallback);
   updateApiHint();
 }
 
@@ -196,18 +199,23 @@ function setPill(el, mode, text) {
 }
 
 function setView(name) {
+  const target = els.views[name] ? name : 'overview';
   Object.entries(els.views).forEach(([key, node]) => {
-    node.classList.toggle('hidden', key !== name);
+    if (!node) return;
+    node.classList.toggle('hidden', key !== target);
   });
+  const dockActive = ['web', 'guilds', 'logs', 'settings'].includes(target) ? 'more' : target;
   els.mainNav.querySelectorAll('button').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.view === name);
+    btn.classList.toggle('active', btn.dataset.view === dockActive);
   });
-  if (name === 'overview') refreshOverview().catch(() => {});
-  if (name === 'users') refreshUsers().catch(() => {});
-  if (name === 'web') refreshWebConfig().catch(() => {});
-  if (name === 'bots') refreshBots().catch(() => {});
-  if (name === 'guilds') refreshGuildControl().catch(() => {});
-  if (name === 'logs') refreshLogs().catch(() => {});
+  if (target === 'overview') refreshOverview().catch(() => {});
+  if (target === 'users') refreshUsers().catch(() => {});
+  if (target === 'web') refreshWebConfig().catch(() => {});
+  if (target === 'bots') refreshBots().catch(() => {});
+  if (target === 'guilds') refreshGuildControl().catch(() => {});
+  if (target === 'logs') refreshLogs().catch(() => {});
+  if (target === 'settings') checkForUpdates({ silent: true }).catch(() => {});
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function showAuthedUi(ok) {
@@ -1191,6 +1199,9 @@ function bindEvents() {
 
   els.mainNav.querySelectorAll('button').forEach((btn) => {
     btn.addEventListener('click', () => setView(btn.dataset.view));
+  });
+  document.querySelectorAll('[data-goto]').forEach((btn) => {
+    btn.addEventListener('click', () => setView(btn.dataset.goto));
   });
 
   document.addEventListener('visibilitychange', async () => {

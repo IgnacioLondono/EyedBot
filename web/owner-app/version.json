@@ -1,10 +1,10 @@
 {
-  "name": "EyedBot Owner",
-  "version": "1.1.1",
-  "build": 4,
+  "name": "EyedOwner",
+  "version": "1.2.2",
+  "build": 7,
   "channel": "stable",
-  "releasedAt": "2026-12-17T23:50:09-03:00",
-  "notes": "Diseño del panel, imágenes Discord y actualizaciones automáticas.",
+  "releasedAt": "2026-12-17T23:54:56-03:00",
+  "notes": "UI nativa glass, dock inferior y conexión API-first.",
   "minApkBuild": 1,
   "forceReload": true
 }

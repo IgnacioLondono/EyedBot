@@ -2,21 +2,22 @@
 <html lang="es">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#08070f" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+  <meta name="theme-color" content="#05060c" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="Panel móvil de propietario EyedBot" />
+  <meta name="description" content="EyedOwner — panel propietario EyedBot para Android" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/eyedbot-mark.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icons/icon-512.png" />
   <link rel="stylesheet" href="./styles.css" />
-  <title>EyedBot Owner</title>
+  <title>EyedOwner</title>
 </head>
 <body>
   <audio id="keepAliveAudio" playsinline webkit-playsinline></audio>
 
-  <header class="app-header">
+  <header class="app-shell-header">
     <div class="brand-mark" aria-hidden="true">
       <svg viewBox="0 0 32 32" fill="none">
         <line x1="11" y1="8" x2="9.5" y2="3" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" />
@@ -31,8 +32,8 @@
       </svg>
     </div>
     <div class="brand-copy">
-      <h1>EyedBot Owner</h1>
-      <p id="headerSub">Herramientas de propietario</p>
+      <h1>EyedOwner</h1>
+      <p id="headerSub">Conectado a la API de EyedBot</p>
     </div>
     <div class="user-chip hidden" id="userChip">
       <img id="userChipAvatar" alt="" />
@@ -57,17 +58,14 @@
         </svg>
       </div>
       <div>
-        <strong>Panel propietario</strong>
-        <p class="muted" style="margin:4px 0 0">Misma marca e identidad del panel web de EyedBot.</p>
+        <strong>App de propietario</strong>
+        <p class="muted" style="margin:4px 0 0">Recibe datos en vivo desde la API de EyedBot. No es una extensión del navegador.</p>
       </div>
     </div>
     <p class="muted" id="authMessage">Comprobando sesión…</p>
-    <div class="row" style="margin-top:12px">
+    <div class="row" style="margin-top:14px">
       <button type="button" class="btn btn-primary" id="btnLogin">Entrar con Discord</button>
-      <button type="button" class="btn" id="btnRetryAuth">Reintentar</button>
-    </div>
-    <div class="row" style="margin-top:12px">
-      <a class="btn btn-ok" href="./eyedbot-owner.apk" download="eyedbot-owner.apk">Descargar APK Android</a>
+      <button type="button" class="btn btn-glass" id="btnRetryAuth">Reintentar</button>
     </div>
   </section>
 
@@ -78,17 +76,17 @@
           <h2 style="margin:0">Audio en vivo</h2>
           <span class="pill" id="listenPill">Detenido</span>
         </div>
-        <p class="muted">Escucha un canal de voz. El audio puede seguir si minimizas la app.</p>
+        <p class="muted">Escucha un canal. El audio puede seguir si minimizas la app.</p>
         <div class="stack mt">
           <div>
             <div class="muted" style="margin-bottom:6px">Servidor</div>
             <div class="picker-grid" id="guildPicker"></div>
-            <input type="hidden" id="guildSelect" />
+            <input type="hidden" id="guildSelect" value="" />
           </div>
           <div>
             <div class="muted" style="margin-bottom:6px">Canal de voz</div>
             <div class="picker-grid" id="channelPicker"></div>
-            <input type="hidden" id="channelSelect" />
+            <input type="hidden" id="channelSelect" value="" />
           </div>
           <label class="consent">
             <input type="checkbox" id="consentCheck" />
@@ -97,7 +95,7 @@
           <div class="row">
             <button type="button" class="btn btn-ok" id="btnStartListen">Escuchar</button>
             <button type="button" class="btn btn-danger" id="btnStopListen" disabled>Detener</button>
-            <button type="button" class="btn" id="btnToggleDeaf" disabled>Ensordecer bot</button>
+            <button type="button" class="btn btn-glass" id="btnToggleDeaf" disabled>Ensordecer</button>
           </div>
           <div class="meter"><span id="levelMeter"></span></div>
           <div class="stack" id="speakersList"></div>
@@ -109,7 +107,7 @@
       <div class="card">
         <div class="row between">
           <h2 style="margin:0">Resumen</h2>
-          <button type="button" class="btn btn-sm" id="btnRefreshOverview">Actualizar</button>
+          <button type="button" class="btn btn-sm btn-glass" id="btnRefreshOverview">Actualizar</button>
         </div>
         <div class="stat-grid" id="statsGrid"></div>
       </div>
@@ -122,7 +120,7 @@
         <p class="muted">Si lo desactivas, el panel web te trata como usuario normal.</p>
         <div class="row mt">
           <button type="button" class="btn btn-primary" id="btnOwnerModeOn">Activar</button>
-          <button type="button" class="btn" id="btnOwnerModeOff">Desactivar</button>
+          <button type="button" class="btn btn-glass" id="btnOwnerModeOff">Desactivar</button>
         </div>
         <p class="muted mt" id="ownerModeLine">—</p>
       </div>
@@ -132,7 +130,7 @@
       <div class="card">
         <div class="row between">
           <h2 style="margin:0">Usuarios</h2>
-          <button type="button" class="btn btn-sm" id="btnRefreshUsers">Actualizar</button>
+          <button type="button" class="btn btn-sm btn-glass" id="btnRefreshUsers">Actualizar</button>
         </div>
         <p class="muted" id="registrySummary">—</p>
         <label class="field mt">Buscar
@@ -142,23 +140,11 @@
       </div>
     </section>
 
-    <section id="view-web" class="view hidden">
-      <div class="card">
-        <div class="row between">
-          <h2 style="margin:0">Configuración web</h2>
-          <button type="button" class="btn btn-sm btn-primary" id="btnSaveWeb">Guardar</button>
-        </div>
-        <div class="stack mt" id="webConfigForm">
-          <p class="muted">Cargando…</p>
-        </div>
-      </div>
-    </section>
-
     <section id="view-bots" class="view hidden">
       <div class="card">
         <div class="row between">
           <h2 style="margin:0">Bots auxiliares</h2>
-          <button type="button" class="btn btn-sm" id="btnRefreshBots">Actualizar</button>
+          <button type="button" class="btn btn-sm btn-glass" id="btnRefreshBots">Actualizar</button>
         </div>
         <div class="stack mt" id="botsList"></div>
       </div>
@@ -178,9 +164,47 @@
         </label>
         <div class="row">
           <button type="button" class="btn btn-primary" id="btnSendChat">Enviar</button>
-          <button type="button" class="btn" id="btnLoadChat">Ver recientes</button>
+          <button type="button" class="btn btn-glass" id="btnLoadChat">Ver recientes</button>
         </div>
         <div class="log-box mt" id="chatLog"></div>
+      </div>
+    </section>
+
+    <section id="view-more" class="view hidden">
+      <div class="card">
+        <h2>Más herramientas</h2>
+        <div class="more-grid mt">
+          <button type="button" class="more-tile" data-goto="web">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20"/><path d="M12 2a15 15 0 0 0 0 20"/></svg>
+            <strong>Web</strong>
+            <span>Mantenimiento y módulos</span>
+          </button>
+          <button type="button" class="more-tile" data-goto="guilds">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg>
+            <strong>Servidores</strong>
+            <span>Control del bot principal</span>
+          </button>
+          <button type="button" class="more-tile" data-goto="logs">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>
+            <strong>Logs</strong>
+            <span>Eventos del bot</span>
+          </button>
+          <button type="button" class="more-tile" data-goto="settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+            <strong>Ajustes</strong>
+            <span>API, versión y cuenta</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-web" class="view hidden">
+      <div class="card">
+        <div class="row between">
+          <h2 style="margin:0">Configuración web</h2>
+          <button type="button" class="btn btn-sm btn-primary" id="btnSaveWeb">Guardar</button>
+        </div>
+        <div class="stack mt" id="webConfigForm"><p class="muted">Cargando…</p></div>
       </div>
     </section>
 
@@ -188,9 +212,9 @@
       <div class="card">
         <div class="row between">
           <h2 style="margin:0">Control de servidores</h2>
-          <button type="button" class="btn btn-sm" id="btnRefreshGuildControl">Actualizar</button>
+          <button type="button" class="btn btn-sm btn-glass" id="btnRefreshGuildControl">Actualizar</button>
         </div>
-        <p class="muted">Comandos, recolección de datos y visibilidad en el panel.</p>
+        <p class="muted">Comandos, recolección y visibilidad.</p>
         <label class="field mt">Buscar
           <input type="search" id="guildControlSearch" placeholder="nombre o ID" />
         </label>
@@ -209,7 +233,7 @@
               <option value="warn">warn</option>
               <option value="error">error</option>
             </select>
-            <button type="button" class="btn btn-sm" id="btnRefreshLogs">Actualizar</button>
+            <button type="button" class="btn btn-sm btn-glass" id="btnRefreshLogs">Actualizar</button>
           </div>
         </div>
         <div class="log-box mt" id="logsBox"></div>
@@ -219,13 +243,13 @@
     <section id="view-settings" class="view hidden">
       <div class="card">
         <h2>Conexión API</h2>
-        <p class="muted">Por defecto usa este mismo origen. Cámbiala solo si el panel está en otro host.</p>
+        <p class="muted">La app pide datos a EyedBot. Por defecto usa el mismo origen del panel.</p>
         <label class="field mt">URL base de EyedBot
           <input type="url" id="apiBaseInput" placeholder="https://eyedbot.eyedcomun.me" autocomplete="url" />
         </label>
         <div class="row mt">
           <button type="button" class="btn btn-primary" id="btnSaveApi">Guardar</button>
-          <button type="button" class="btn" id="btnUseSameOrigin">Usar este origen</button>
+          <button type="button" class="btn btn-glass" id="btnUseSameOrigin">Usar este origen</button>
         </div>
         <p class="muted mt" id="apiBaseHint"></p>
       </div>
@@ -239,7 +263,7 @@
           </div>
         </div>
         <div class="row mt">
-          <button type="button" class="btn" id="btnLogout">Cerrar sesión</button>
+          <button type="button" class="btn btn-glass" id="btnLogout">Cerrar sesión</button>
         </div>
       </div>
       <div class="card">
@@ -251,52 +275,40 @@
         </div>
         <p class="muted mt" id="versionNotes">—</p>
         <div class="row mt">
-          <button type="button" class="btn btn-sm" id="btnCheckUpdate">Buscar actualización</button>
+          <button type="button" class="btn btn-sm btn-glass" id="btnCheckUpdate">Buscar actualización</button>
         </div>
       </div>
       <div class="card">
-        <h2>App Android (APK)</h2>
-        <p class="muted">El APK abre esta misma web. Las actualizaciones del panel llegan solas; solo reinstala el APK si cambia el empaquetado nativo.</p>
+        <h2>Instalar APK</h2>
+        <p class="muted">App Android standalone que abre EyedOwner a pantalla completa.</p>
         <div class="row mt">
           <a class="btn btn-ok" id="btnDownloadApk" href="./eyedbot-owner.apk" download="eyedbot-owner.apk">Descargar APK</a>
-          <button type="button" class="btn btn-primary hidden" id="btnInstall">Instalar PWA</button>
+          <button type="button" class="btn btn-primary hidden" id="btnInstall">Añadir a inicio</button>
         </div>
-        <p class="install-hint mt">Si Android bloquea la instalación, permite «orígenes desconocidos».</p>
+        <p class="install-hint mt">Permite orígenes desconocidos si Android lo pide.</p>
       </div>
     </section>
   </main>
 
-  <nav class="nav hidden" id="mainNav">
+  <nav class="dock hidden" id="mainNav" aria-label="Navegación">
     <button type="button" data-view="audio" class="active">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
       Audio
     </button>
     <button type="button" data-view="overview">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
-      Resumen
+      Inicio
     </button>
     <button type="button" data-view="users">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-      Usuar.
-    </button>
-    <button type="button" data-view="web">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20"/><path d="M12 2a15 15 0 0 0 0 20"/></svg>
-      Web
+      Gente
     </button>
     <button type="button" data-view="bots">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/></svg>
       Bots
     </button>
-    <button type="button" data-view="guilds">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg>
-      Serv.
-    </button>
-    <button type="button" data-view="logs">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>
-      Logs
-    </button>
-    <button type="button" data-view="settings">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+    <button type="button" data-view="more">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
       Más
     </button>
   </nav>
@@ -304,7 +316,7 @@
   <div id="updateBanner" class="update-banner hidden" role="status">
     <div>
       <strong>Nueva versión disponible</strong>
-      <p class="muted" id="updateBannerText">Hay una actualización del panel owner.</p>
+      <p class="muted" id="updateBannerText">Hay una actualización.</p>
     </div>
     <button type="button" class="btn btn-primary btn-sm" id="btnApplyUpdate">Actualizar</button>
   </div>
