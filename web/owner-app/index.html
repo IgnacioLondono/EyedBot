@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b1020" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="Herramientas de propietario EyedBot para el celular" />
+  <meta name="description" content="Panel móvil de propietario EyedBot" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-512.png" />
@@ -14,34 +14,39 @@
   <title>EyedBot Owner</title>
 </head>
 <body>
-  <audio id="keepAliveAudio" playsinline webkit-playsinline autoplay></audio>
+  <audio id="keepAliveAudio" playsinline webkit-playsinline></audio>
 
   <header class="app-header">
     <img class="brand-mark" src="./icons/icon-192.png" alt="EyedBot" />
     <div class="brand-copy">
       <h1>EyedBot Owner</h1>
-      <p>Herramientas de propietario · móvil</p>
+      <p id="headerSub">Herramientas de propietario</p>
     </div>
+    <span class="pill" id="connPill">…</span>
   </header>
 
   <section id="view-auth" class="card">
-    <h2>Acceso</h2>
+    <h2>Acceso propietario</h2>
     <p class="muted" id="authMessage">Comprobando sesión…</p>
     <div class="row" style="margin-top:12px">
       <button type="button" class="btn btn-primary" id="btnLogin">Entrar con Discord</button>
       <button type="button" class="btn" id="btnRetryAuth">Reintentar</button>
     </div>
+    <div class="row" style="margin-top:12px">
+      <a class="btn btn-ok" href="./eyedbot-owner.apk" download="eyedbot-owner.apk">Descargar APK Android</a>
+    </div>
   </section>
 
   <main id="appMain" class="hidden">
+    <!-- AUDIO -->
     <section id="view-audio" class="view">
       <div class="card">
-        <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <div class="row between">
           <h2 style="margin:0">Audio en vivo</h2>
           <span class="pill" id="listenPill">Detenido</span>
         </div>
-        <p class="muted">Escucha el canal de voz del bot. El audio sigue si minimizas la app (con Media Session).</p>
-        <div class="stack" style="margin-top:12px">
+        <p class="muted">Escucha un canal de voz. El audio puede seguir si minimizas la app.</p>
+        <div class="stack mt">
           <label class="field">Servidor
             <select id="guildSelect"><option value="">Cargando…</option></select>
           </label>
@@ -50,74 +55,181 @@
           </label>
           <label class="consent">
             <input type="checkbox" id="consentCheck" />
-            <span>Confirmo que todas las personas presentes dieron su consentimiento para ser escuchadas.</span>
+            <span>Confirmo el consentimiento de todas las personas presentes.</span>
           </label>
           <div class="row">
             <button type="button" class="btn btn-ok" id="btnStartListen">Escuchar</button>
             <button type="button" class="btn btn-danger" id="btnStopListen" disabled>Detener</button>
             <button type="button" class="btn" id="btnToggleDeaf" disabled>Ensordecer bot</button>
           </div>
-          <div class="meter" aria-hidden="true"><span id="levelMeter"></span></div>
+          <div class="meter"><span id="levelMeter"></span></div>
           <div class="speakers" id="speakersList"></div>
         </div>
       </div>
     </section>
 
-    <section id="view-tools" class="view hidden">
+    <!-- RESUMEN -->
+    <section id="view-overview" class="view hidden">
       <div class="card">
-        <h2>Resumen rápido</h2>
-        <div class="stat-grid" id="statsGrid">
-          <div class="stat"><span>Estado</span><strong>—</strong></div>
+        <div class="row between">
+          <h2 style="margin:0">Resumen</h2>
+          <button type="button" class="btn btn-sm" id="btnRefreshOverview">Actualizar</button>
         </div>
-        <div class="row" style="margin-top:12px">
-          <button type="button" class="btn" id="btnRefreshStats">Actualizar</button>
-        </div>
+        <div class="stat-grid" id="statsGrid"></div>
       </div>
       <div class="card">
-        <h2>Registro de accesos</h2>
-        <p class="muted" id="registrySummary">—</p>
-        <div class="stack" id="registryList" style="margin-top:8px"></div>
+        <h2>Sistema</h2>
+        <div class="kv" id="systemKv"></div>
+      </div>
+      <div class="card">
+        <h2>Modo propietario</h2>
+        <p class="muted">Si lo desactivas, el panel web te trata como usuario normal.</p>
+        <div class="row mt">
+          <button type="button" class="btn btn-primary" id="btnOwnerModeOn">Activar</button>
+          <button type="button" class="btn" id="btnOwnerModeOff">Desactivar</button>
+        </div>
+        <p class="muted mt" id="ownerModeLine">—</p>
       </div>
     </section>
 
+    <!-- USUARIOS -->
+    <section id="view-users" class="view hidden">
+      <div class="card">
+        <div class="row between">
+          <h2 style="margin:0">Usuarios</h2>
+          <button type="button" class="btn btn-sm" id="btnRefreshUsers">Actualizar</button>
+        </div>
+        <p class="muted" id="registrySummary">—</p>
+        <label class="field mt">Buscar
+          <input type="search" id="userSearch" placeholder="nombre o ID" />
+        </label>
+        <div class="stack mt" id="usersList"></div>
+      </div>
+    </section>
+
+    <!-- WEB -->
+    <section id="view-web" class="view hidden">
+      <div class="card">
+        <div class="row between">
+          <h2 style="margin:0">Configuración web</h2>
+          <button type="button" class="btn btn-sm btn-primary" id="btnSaveWeb">Guardar</button>
+        </div>
+        <div class="stack mt" id="webConfigForm">
+          <p class="muted">Cargando…</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- BOTS -->
+    <section id="view-bots" class="view hidden">
+      <div class="card">
+        <div class="row between">
+          <h2 style="margin:0">Bots auxiliares</h2>
+          <button type="button" class="btn btn-sm" id="btnRefreshBots">Actualizar</button>
+        </div>
+        <div class="stack mt" id="botsList"></div>
+      </div>
+      <div class="card">
+        <h2>Chat rápido</h2>
+        <label class="field">Bot
+          <select id="chatBotSelect"><option value="">Elige un bot</option></select>
+        </label>
+        <label class="field">Servidor
+          <select id="chatGuildSelect" disabled><option value="">—</option></select>
+        </label>
+        <label class="field">Canal
+          <select id="chatChannelSelect" disabled><option value="">—</option></select>
+        </label>
+        <label class="field">Mensaje
+          <input type="text" id="chatMessage" placeholder="Escribe un mensaje…" maxlength="1800" />
+        </label>
+        <div class="row">
+          <button type="button" class="btn btn-primary" id="btnSendChat">Enviar</button>
+          <button type="button" class="btn" id="btnLoadChat">Ver recientes</button>
+        </div>
+        <div class="log-box mt" id="chatLog"></div>
+      </div>
+    </section>
+
+    <!-- SERVIDORES -->
+    <section id="view-guilds" class="view hidden">
+      <div class="card">
+        <div class="row between">
+          <h2 style="margin:0">Control de servidores</h2>
+          <button type="button" class="btn btn-sm" id="btnRefreshGuildControl">Actualizar</button>
+        </div>
+        <p class="muted">Comandos, recolección de datos y visibilidad en el panel.</p>
+        <label class="field mt">Buscar
+          <input type="search" id="guildControlSearch" placeholder="nombre o ID" />
+        </label>
+        <div class="stack mt" id="guildControlList"></div>
+      </div>
+    </section>
+
+    <!-- LOGS -->
+    <section id="view-logs" class="view hidden">
+      <div class="card">
+        <div class="row between">
+          <h2 style="margin:0">Logs</h2>
+          <div class="row">
+            <select id="logLevel" class="select-sm">
+              <option value="">Todos</option>
+              <option value="info">info</option>
+              <option value="warn">warn</option>
+              <option value="error">error</option>
+            </select>
+            <button type="button" class="btn btn-sm" id="btnRefreshLogs">Actualizar</button>
+          </div>
+        </div>
+        <div class="log-box mt" id="logsBox"></div>
+      </div>
+    </section>
+
+    <!-- AJUSTES -->
     <section id="view-settings" class="view hidden">
       <div class="card">
         <h2>Conexión API</h2>
-        <p class="muted">Por defecto usa este mismo origen (recomendado). Solo cambia la URL si el panel vive en otro host.</p>
-        <label class="field" style="margin-top:10px">URL base de EyedBot
-          <input type="url" id="apiBaseInput" placeholder="https://eyedbot.ejemplo.com" autocomplete="url" />
+        <p class="muted">Por defecto usa este mismo origen. Cámbiala solo si el panel está en otro host.</p>
+        <label class="field mt">URL base de EyedBot
+          <input type="url" id="apiBaseInput" placeholder="https://eyedbot.eyedcomun.me" autocomplete="url" />
         </label>
-        <div class="row" style="margin-top:10px">
+        <div class="row mt">
           <button type="button" class="btn btn-primary" id="btnSaveApi">Guardar</button>
           <button type="button" class="btn" id="btnUseSameOrigin">Usar este origen</button>
         </div>
-        <p class="muted" style="margin-top:10px" id="apiBaseHint"></p>
+        <p class="muted mt" id="apiBaseHint"></p>
       </div>
       <div class="card">
         <h2>Cuenta</h2>
         <p class="muted" id="accountLine">—</p>
-        <div class="row" style="margin-top:10px">
+        <div class="row mt">
           <button type="button" class="btn" id="btnLogout">Cerrar sesión</button>
         </div>
       </div>
       <div class="card">
-        <h2>Instalar en el celular</h2>
-        <p class="install-hint">En Android: menú del navegador → «Instalar app» / «Añadir a la pantalla de inicio». En iPhone: Compartir → «Añadir a pantalla de inicio».</p>
-        <div class="row" style="margin-top:10px">
-          <button type="button" class="btn btn-primary hidden" id="btnInstall">Instalar EyedOwner</button>
+        <h2>App Android (APK)</h2>
+        <p class="muted">Instala el APK en tu celular para abrir EyedOwner como aplicación.</p>
+        <div class="row mt">
+          <a class="btn btn-ok" id="btnDownloadApk" href="./eyedbot-owner.apk" download="eyedbot-owner.apk">Descargar APK</a>
+          <button type="button" class="btn btn-primary hidden" id="btnInstall">Instalar PWA</button>
         </div>
+        <p class="install-hint mt">Si Android bloquea la instalación, permite «orígenes desconocidos» para el navegador o el instalador de paquetes.</p>
       </div>
     </section>
   </main>
 
   <nav class="nav hidden" id="mainNav">
     <button type="button" data-view="audio" class="active">Audio</button>
-    <button type="button" data-view="tools">Resumen</button>
-    <button type="button" data-view="settings">Ajustes</button>
+    <button type="button" data-view="overview">Resumen</button>
+    <button type="button" data-view="users">Usuar.</button>
+    <button type="button" data-view="web">Web</button>
+    <button type="button" data-view="bots">Bots</button>
+    <button type="button" data-view="guilds">Serv.</button>
+    <button type="button" data-view="logs">Logs</button>
+    <button type="button" data-view="settings">Más</button>
   </nav>
 
   <div id="toast" class="toast hidden" role="status"></div>
-
-  <script src="./app.js" defer></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>

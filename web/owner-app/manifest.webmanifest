@@ -1,14 +1,16 @@
 {
+  "id": "/owner-app/",
   "name": "EyedBot Owner",
   "short_name": "EyedOwner",
-  "description": "Herramientas de propietario de EyedBot para el celular",
+  "description": "Panel móvil de propietario EyedBot",
   "start_url": "/owner-app/",
   "scope": "/owner-app/",
   "display": "standalone",
-  "orientation": "portrait-primary",
+  "orientation": "any",
   "background_color": "#0b1020",
   "theme_color": "#0b1020",
   "lang": "es",
+  "dir": "ltr",
   "icons": [
     {
       "src": "/owner-app/icons/icon-192.png",
@@ -22,5 +24,6 @@
       "type": "image/png",
       "purpose": "any maskable"
     }
-  ]
+  ],
+  "categories": ["utilities", "productivity"]
 }

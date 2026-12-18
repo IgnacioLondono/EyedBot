@@ -1,694 +1,1063 @@
-(() => {
-  'use strict';
+const STORAGE_KEY = 'eyedbot.ownerApp.apiBase';
+const SAMPLE_RATE = 48000;
 
-  const STORAGE_KEY = 'eyedbot.ownerApp.apiBase';
-  const SAMPLE_RATE = 48000;
+const els = {
+  auth: document.getElementById('view-auth'),
+  authMessage: document.getElementById('authMessage'),
+  btnLogin: document.getElementById('btnLogin'),
+  btnRetryAuth: document.getElementById('btnRetryAuth'),
+  appMain: document.getElementById('appMain'),
+  mainNav: document.getElementById('mainNav'),
+  headerSub: document.getElementById('headerSub'),
+  connPill: document.getElementById('connPill'),
+  toast: document.getElementById('toast'),
+  keepAliveAudio: document.getElementById('keepAliveAudio'),
+  apiBaseInput: document.getElementById('apiBaseInput'),
+  apiBaseHint: document.getElementById('apiBaseHint'),
+  accountLine: document.getElementById('accountLine'),
+  views: {
+    audio: document.getElementById('view-audio'),
+    overview: document.getElementById('view-overview'),
+    users: document.getElementById('view-users'),
+    web: document.getElementById('view-web'),
+    bots: document.getElementById('view-bots'),
+    guilds: document.getElementById('view-guilds'),
+    logs: document.getElementById('view-logs'),
+    settings: document.getElementById('view-settings')
+  }
+};
 
-  const els = {
-    auth: document.getElementById('view-auth'),
-    authMessage: document.getElementById('authMessage'),
-    btnLogin: document.getElementById('btnLogin'),
-    btnRetryAuth: document.getElementById('btnRetryAuth'),
-    appMain: document.getElementById('appMain'),
-    mainNav: document.getElementById('mainNav'),
-    guildSelect: document.getElementById('guildSelect'),
-    channelSelect: document.getElementById('channelSelect'),
-    consentCheck: document.getElementById('consentCheck'),
-    btnStartListen: document.getElementById('btnStartListen'),
-    btnStopListen: document.getElementById('btnStopListen'),
-    btnToggleDeaf: document.getElementById('btnToggleDeaf'),
-    listenPill: document.getElementById('listenPill'),
-    speakersList: document.getElementById('speakersList'),
-    levelMeter: document.getElementById('levelMeter'),
-    statsGrid: document.getElementById('statsGrid'),
-    btnRefreshStats: document.getElementById('btnRefreshStats'),
-    registrySummary: document.getElementById('registrySummary'),
-    registryList: document.getElementById('registryList'),
-    apiBaseInput: document.getElementById('apiBaseInput'),
-    btnSaveApi: document.getElementById('btnSaveApi'),
-    btnUseSameOrigin: document.getElementById('btnUseSameOrigin'),
-    apiBaseHint: document.getElementById('apiBaseHint'),
-    accountLine: document.getElementById('accountLine'),
-    btnLogout: document.getElementById('btnLogout'),
-    btnInstall: document.getElementById('btnInstall'),
-    toast: document.getElementById('toast'),
-    keepAliveAudio: document.getElementById('keepAliveAudio'),
-    views: {
-      audio: document.getElementById('view-audio'),
-      tools: document.getElementById('view-tools'),
-      settings: document.getElementById('view-settings')
+const state = {
+  user: null,
+  isOwner: false,
+  apiBase: '',
+  listening: false,
+  selfDeaf: false,
+  ws: null,
+  speakers: new Map(),
+  audio: null,
+  wakeLock: null,
+  reconnectTimer: null,
+  deferredInstall: null,
+  webConfig: null,
+  usersCache: [],
+  guildControlCache: [],
+  botsCache: []
+};
+
+let toastTimer = null;
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function normalizeBase(raw) {
+  const value = String(raw || '').trim().replace(/\/+$/, '');
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol)) return '';
+    return url.origin;
+  } catch {
+    return '';
+  }
+}
+
+function loadApiBase() {
+  state.apiBase = normalizeBase(localStorage.getItem(STORAGE_KEY) || '');
+  els.apiBaseInput.value = state.apiBase;
+  updateApiHint();
+}
+
+function updateApiHint() {
+  const effective = state.apiBase || window.location.origin;
+  const same = !state.apiBase || state.apiBase === window.location.origin;
+  els.apiBaseHint.textContent = same
+    ? `Usando origen actual: ${effective}`
+    : `API remota: ${effective}`;
+}
+
+function apiUrl(path) {
+  const clean = path.startsWith('/') ? path : `/${path}`;
+  return `${state.apiBase || ''}${clean}`;
+}
+
+function wsUrl(pathWithQuery) {
+  const base = state.apiBase || window.location.origin;
+  const url = new URL(pathWithQuery, base);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  return url.toString();
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(apiUrl(path), {
+    credentials: 'include',
+    ...options,
+    headers: {
+      Accept: 'application/json',
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.headers || {})
     }
-  };
-
-  const state = {
-    user: null,
-    isOwner: false,
-    apiBase: '',
-    listening: false,
-    selfDeaf: false,
-    ws: null,
-    speakers: new Map(),
-    audio: null,
-    wakeLock: null,
-    reconnectTimer: null,
-    deferredInstall: null,
-    currentGuildId: '',
-    currentChannelId: ''
-  };
-
-  let toastTimer = null;
-
-  function normalizeBase(raw) {
-    const value = String(raw || '').trim().replace(/\/+$/, '');
-    if (!value) return '';
+  });
+  const text = await response.text();
+  let data = null;
+  if (text) {
     try {
-      const url = new URL(value);
-      if (!['http:', 'https:'].includes(url.protocol)) return '';
-      return url.origin;
+      data = JSON.parse(text);
     } catch {
-      return '';
+      throw Object.assign(new Error(`Respuesta no JSON (${response.status})`), { status: response.status });
     }
   }
-
-  function loadApiBase() {
-    const stored = normalizeBase(localStorage.getItem(STORAGE_KEY) || '');
-    state.apiBase = stored;
-    els.apiBaseInput.value = stored;
-    updateApiHint();
-  }
-
-  function updateApiHint() {
-    const effective = state.apiBase || window.location.origin;
-    const same = !state.apiBase || state.apiBase === window.location.origin;
-    els.apiBaseHint.textContent = same
-      ? `Usando origen actual: ${effective}`
-      : `API remota: ${effective} (necesita CORS + cookies de sesión en ese host)`;
-  }
-
-  function apiUrl(path) {
-    const base = state.apiBase || '';
-    const clean = path.startsWith('/') ? path : `/${path}`;
-    return `${base}${clean}`;
-  }
-
-  function wsUrl(pathWithQuery) {
-    const base = state.apiBase || window.location.origin;
-    const url = new URL(pathWithQuery, base);
-    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    return url.toString();
-  }
-
-  async function api(path, options = {}) {
-    const response = await fetch(apiUrl(path), {
-      credentials: 'include',
-      ...options,
-      headers: {
-        Accept: 'application/json',
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-        ...(options.headers || {})
-      }
+  if (!response.ok) {
+    throw Object.assign(new Error(data?.error || data?.message || `Error HTTP ${response.status}`), {
+      status: response.status,
+      data
     });
-    const text = await response.text();
-    let data = null;
-    if (text) {
-      try {
-        data = JSON.parse(text);
-      } catch {
-        throw new Error(`Respuesta no JSON (${response.status}). ¿URL de API incorrecta?`);
-      }
-    }
-    if (!response.ok) {
-      const message = data?.error || data?.message || `Error HTTP ${response.status}`;
-      const err = new Error(message);
-      err.status = response.status;
-      err.data = data;
-      throw err;
-    }
-    return data;
   }
+  return data;
+}
 
-  function showToast(message, ms = 3200) {
-    els.toast.textContent = message;
-    els.toast.classList.remove('hidden');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => els.toast.classList.add('hidden'), ms);
-  }
+function showToast(message, ms = 3200) {
+  els.toast.textContent = message;
+  els.toast.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => els.toast.classList.add('hidden'), ms);
+}
 
-  function setPill(mode, text) {
-    els.listenPill.className = `pill ${mode || ''}`.trim();
-    els.listenPill.textContent = text;
-  }
+function setPill(el, mode, text) {
+  el.className = `pill ${mode || ''}`.trim();
+  el.textContent = text;
+}
 
-  function setView(name) {
-    Object.entries(els.views).forEach(([key, node]) => {
-      node.classList.toggle('hidden', key !== name);
-    });
-    els.mainNav.querySelectorAll('button').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.view === name);
-    });
-    if (name === 'tools') refreshTools().catch(() => {});
-  }
+function setView(name) {
+  Object.entries(els.views).forEach(([key, node]) => {
+    node.classList.toggle('hidden', key !== name);
+  });
+  els.mainNav.querySelectorAll('button').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.view === name);
+  });
+  if (name === 'overview') refreshOverview().catch(() => {});
+  if (name === 'users') refreshUsers().catch(() => {});
+  if (name === 'web') refreshWebConfig().catch(() => {});
+  if (name === 'bots') refreshBots().catch(() => {});
+  if (name === 'guilds') refreshGuildControl().catch(() => {});
+  if (name === 'logs') refreshLogs().catch(() => {});
+}
 
-  function showAuthedUi(ok) {
-    els.auth.classList.toggle('hidden', ok);
-    els.appMain.classList.toggle('hidden', !ok);
-    els.mainNav.classList.toggle('hidden', !ok);
-  }
+function showAuthedUi(ok) {
+  els.auth.classList.toggle('hidden', ok);
+  els.appMain.classList.toggle('hidden', !ok);
+  els.mainNav.classList.toggle('hidden', !ok);
+}
 
-  async function refreshAuth() {
-    els.authMessage.textContent = 'Comprobando sesión…';
-    try {
-      const data = await api('/api/user');
-      state.user = data.user || null;
-      state.isOwner = data.isOwner === true;
-      if (!state.user) {
-        showAuthedUi(false);
-        els.authMessage.textContent = 'No hay sesión. Entra con Discord para continuar.';
-        return;
-      }
-      if (!state.isOwner) {
-        showAuthedUi(false);
-        els.authMessage.textContent = 'Esta mini-app es solo para el propietario de EyedBot.';
-        return;
-      }
-      const tag = state.user.global_name || state.user.username || state.user.id;
-      els.accountLine.textContent = `${tag} · ID ${state.user.id}`;
-      showAuthedUi(true);
-      await loadGuilds();
-    } catch (error) {
+function formatUptime(msOrSec) {
+  let total = Number(msOrSec) || 0;
+  if (total > 1e10) total = Math.floor(total / 1000);
+  else if (total > 1e7) total = Math.floor(total / 1000);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  if (h > 48) return `${Math.floor(h / 24)}d ${h % 24}h`;
+  return `${h}h ${m}m`;
+}
+
+function formatBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+  return `${(n / 1024 ** 3).toFixed(2)} GB`;
+}
+
+function formatDate(value) {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+/* ---------------- Auth ---------------- */
+async function refreshAuth() {
+  els.authMessage.textContent = 'Comprobando sesión…';
+  setPill(els.connPill, 'warn', 'Conectando');
+  try {
+    const data = await api('/api/user');
+    state.user = data.user || null;
+    state.isOwner = data.isOwner === true;
+    if (!state.user) {
       showAuthedUi(false);
-      if (error.status === 401) {
-        els.authMessage.textContent = 'No autenticado. Entra con Discord.';
-      } else {
-        els.authMessage.textContent = error.message || 'No se pudo comprobar la sesión.';
-      }
-    }
-  }
-
-  function login() {
-    const next = encodeURIComponent('/owner-app/');
-    window.location.href = apiUrl(`/auth/discord?next=${next}`);
-  }
-
-  function logout() {
-    window.location.href = apiUrl('/logout');
-  }
-
-  async function loadGuilds() {
-    els.guildSelect.innerHTML = '<option value="">Cargando servidores…</option>';
-    try {
-      const data = await api('/api/owner/voice-monitor/guilds');
-      const guilds = Array.isArray(data.guilds) ? data.guilds : [];
-      if (!guilds.length) {
-        els.guildSelect.innerHTML = '<option value="">Sin servidores</option>';
-        return;
-      }
-      els.guildSelect.innerHTML = '<option value="">Elige un servidor</option>' +
-        guilds.map((g) => `<option value="${escapeHtml(g.id)}">${escapeHtml(g.name)}</option>`).join('');
-    } catch (error) {
-      els.guildSelect.innerHTML = '<option value="">Error al cargar</option>';
-      showToast(error.message);
-    }
-  }
-
-  async function loadChannels(guildId) {
-    state.currentGuildId = guildId;
-    els.channelSelect.disabled = !guildId;
-    if (!guildId) {
-      els.channelSelect.innerHTML = '<option value="">Elige un servidor</option>';
+      setPill(els.connPill, 'err', 'Sin sesión');
+      els.authMessage.textContent = 'No hay sesión. Entra con Discord.';
       return;
     }
-    els.channelSelect.innerHTML = '<option value="">Cargando canales…</option>';
-    try {
-      const data = await api(`/api/owner/voice-monitor/guilds/${encodeURIComponent(guildId)}/channels`);
-      const channels = Array.isArray(data.channels) ? data.channels : [];
-      if (!channels.length) {
-        els.channelSelect.innerHTML = '<option value="">Sin canales de voz</option>';
-        return;
-      }
-      els.channelSelect.innerHTML = '<option value="">Elige un canal</option>' +
-        channels.map((ch) => {
-          const count = Number(ch.memberCount || ch.members || 0);
-          const tags = [];
-          if (count > 0) tags.push(`${count} conectado${count === 1 ? '' : 's'}`);
-          if (ch.botConnected) tags.push('bot');
-          if (ch.ttsSession) tags.push('TTS');
-          const suffix = tags.length ? ` (${tags.join(' · ')})` : '';
-          return `<option value="${escapeHtml(ch.id)}">${escapeHtml(ch.name)}${escapeHtml(suffix)}</option>`;
-        }).join('');
-    } catch (error) {
-      els.channelSelect.innerHTML = '<option value="">Error al cargar</option>';
-      showToast(error.message);
-    }
-  }
-
-  function escapeHtml(value) {
-    return String(value ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
-  function createAudioEngine() {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    const ctx = new AudioCtx({ sampleRate: SAMPLE_RATE });
-    const master = ctx.createGain();
-    master.gain.value = 1;
-    const dest = ctx.createMediaStreamDestination();
-    master.connect(dest);
-    master.connect(ctx.destination);
-
-    // Tonito silencioso para mantener el MediaStream "vivo" en background.
-    const keepOsc = ctx.createOscillator();
-    const keepGain = ctx.createGain();
-    keepOsc.frequency.value = 20;
-    keepGain.gain.value = 0.0001;
-    keepOsc.connect(keepGain);
-    keepGain.connect(dest);
-    keepOsc.start();
-
-    let nextTime = 0;
-    let peak = 0;
-
-    function enqueuePcm(int16) {
-      if (!int16 || !int16.length) return;
-      const buffer = ctx.createBuffer(1, int16.length, SAMPLE_RATE);
-      const channel = buffer.getChannelData(0);
-      let localPeak = 0;
-      for (let i = 0; i < int16.length; i += 1) {
-        const sample = int16[i] / 32768;
-        channel[i] = sample;
-        const abs = sample < 0 ? -sample : sample;
-        if (abs > localPeak) localPeak = abs;
-      }
-      peak = Math.max(peak * 0.85, localPeak);
-      els.levelMeter.style.width = `${Math.min(100, Math.round(peak * 140))}%`;
-
-      const src = ctx.createBufferSource();
-      src.buffer = buffer;
-      src.connect(master);
-      const now = ctx.currentTime;
-      if (nextTime < now + 0.02) nextTime = now + 0.02;
-      src.start(nextTime);
-      nextTime += buffer.duration;
-    }
-
-    async function unlock() {
-      if (ctx.state === 'suspended') await ctx.resume();
-      els.keepAliveAudio.srcObject = dest.stream;
-      els.keepAliveAudio.muted = false;
-      try {
-        await els.keepAliveAudio.play();
-      } catch (error) {
-        console.warn('No se pudo iniciar el elemento de audio:', error);
-      }
-    }
-
-    function dispose() {
-      try { keepOsc.stop(); } catch { /* ignore */ }
-      try { ctx.close(); } catch { /* ignore */ }
-      els.keepAliveAudio.removeAttribute('src');
-      els.keepAliveAudio.srcObject = null;
-      els.levelMeter.style.width = '0%';
-    }
-
-    return { ctx, enqueuePcm, unlock, dispose, dest };
-  }
-
-  async function requestWakeLock() {
-    try {
-      if ('wakeLock' in navigator) {
-        state.wakeLock = await navigator.wakeLock.request('screen');
-        state.wakeLock.addEventListener('release', () => {
-          state.wakeLock = null;
-        });
-      }
-    } catch {
-      // No disponible / denegado
-    }
-  }
-
-  function releaseWakeLock() {
-    try { state.wakeLock?.release(); } catch { /* ignore */ }
-    state.wakeLock = null;
-  }
-
-  function setupMediaSession(channelLabel) {
-    if (!('mediaSession' in navigator)) return;
-    try {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: channelLabel || 'Audio en vivo',
-        artist: 'EyedBot Owner',
-        album: 'Monitor de voz',
-        artwork: [
-          { src: '/owner-app/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/owner-app/icons/icon-512.png', sizes: '512x512', type: 'image/png' }
-        ]
-      });
-      navigator.mediaSession.playbackState = 'playing';
-      navigator.mediaSession.setActionHandler('pause', () => {
-        stopListening({ userStop: true }).catch(() => {});
-      });
-      navigator.mediaSession.setActionHandler('stop', () => {
-        stopListening({ userStop: true }).catch(() => {});
-      });
-      navigator.mediaSession.setActionHandler('play', () => {});
-    } catch (error) {
-      console.warn('Media Session no disponible:', error);
-    }
-  }
-
-  function clearMediaSession() {
-    if (!('mediaSession' in navigator)) return;
-    try {
-      navigator.mediaSession.playbackState = 'none';
-      navigator.mediaSession.metadata = null;
-    } catch { /* ignore */ }
-  }
-
-  function renderSpeakers() {
-    if (!state.speakers.size) {
-      els.speakersList.innerHTML = '<p class="muted">Sin hablantes aún.</p>';
+    if (!state.isOwner) {
+      showAuthedUi(false);
+      setPill(els.connPill, 'err', 'Sin acceso');
+      els.authMessage.textContent = 'Esta app es solo para el propietario de EyedBot.';
       return;
     }
-    const now = Date.now();
-    els.speakersList.innerHTML = [...state.speakers.values()].map((sp) => {
-      const active = now - (sp.lastHeard || 0) < 800;
-      return `<div class="speaker ${active ? 'active' : ''}"><span>${escapeHtml(sp.name || `Hablante ${sp.id}`)}</span><span class="muted">${active ? 'hablando' : 'quieto'}</span></div>`;
-    }).join('');
+    const tag = state.user.global_name || state.user.username || state.user.id;
+    els.accountLine.textContent = `${tag} · ${state.user.id}`;
+    els.headerSub.textContent = tag;
+    setPill(els.connPill, 'ok', 'Owner');
+    showAuthedUi(true);
+    await loadVoiceGuilds();
+  } catch (error) {
+    showAuthedUi(false);
+    setPill(els.connPill, 'err', 'Error');
+    els.authMessage.textContent = error.status === 401
+      ? 'No autenticado. Entra con Discord.'
+      : (error.message || 'No se pudo comprobar la sesión.');
+  }
+}
+
+function login() {
+  window.location.href = apiUrl(`/auth/discord?next=${encodeURIComponent('/owner-app/')}`);
+}
+
+function logout() {
+  window.location.href = apiUrl('/logout');
+}
+
+/* ---------------- Audio ---------------- */
+async function loadVoiceGuilds() {
+  const select = document.getElementById('guildSelect');
+  select.innerHTML = '<option value="">Cargando servidores…</option>';
+  try {
+    const data = await api('/api/owner/voice-monitor/guilds');
+    const guilds = Array.isArray(data.guilds) ? data.guilds : [];
+    select.innerHTML = guilds.length
+      ? '<option value="">Elige un servidor</option>' + guilds.map((g) =>
+        `<option value="${escapeHtml(g.id)}">${escapeHtml(g.name)}</option>`).join('')
+      : '<option value="">Sin servidores</option>';
+  } catch (error) {
+    select.innerHTML = '<option value="">Error al cargar</option>';
+    showToast(error.message);
+  }
+}
+
+async function loadVoiceChannels(guildId) {
+  const select = document.getElementById('channelSelect');
+  select.disabled = !guildId;
+  if (!guildId) {
+    select.innerHTML = '<option value="">Elige un servidor</option>';
+    return;
+  }
+  select.innerHTML = '<option value="">Cargando canales…</option>';
+  try {
+    const data = await api(`/api/owner/voice-monitor/guilds/${encodeURIComponent(guildId)}/channels`);
+    const channels = Array.isArray(data.channels) ? data.channels : [];
+    select.innerHTML = channels.length
+      ? '<option value="">Elige un canal</option>' + channels.map((ch) => {
+        const count = Number(ch.memberCount || ch.members || 0);
+        const tags = [];
+        if (count > 0) tags.push(`${count}`);
+        if (ch.botConnected) tags.push('bot');
+        if (ch.ttsSession) tags.push('TTS');
+        const suffix = tags.length ? ` (${tags.join(' · ')})` : '';
+        return `<option value="${escapeHtml(ch.id)}">${escapeHtml(ch.name)}${escapeHtml(suffix)}</option>`;
+      }).join('')
+      : '<option value="">Sin canales de voz</option>';
+  } catch (error) {
+    select.innerHTML = '<option value="">Error al cargar</option>';
+    showToast(error.message);
+  }
+}
+
+function createAudioEngine() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AudioCtx({ sampleRate: SAMPLE_RATE });
+  const master = ctx.createGain();
+  master.gain.value = 1;
+  const dest = ctx.createMediaStreamDestination();
+  master.connect(dest);
+  master.connect(ctx.destination);
+
+  const keepOsc = ctx.createOscillator();
+  const keepGain = ctx.createGain();
+  keepOsc.frequency.value = 20;
+  keepGain.gain.value = 0.0001;
+  keepOsc.connect(keepGain);
+  keepGain.connect(dest);
+  keepOsc.start();
+
+  let nextTime = 0;
+  let peak = 0;
+  const meter = document.getElementById('levelMeter');
+
+  function enqueuePcm(int16) {
+    if (!int16?.length) return;
+    const buffer = ctx.createBuffer(1, int16.length, SAMPLE_RATE);
+    const channel = buffer.getChannelData(0);
+    let localPeak = 0;
+    for (let i = 0; i < int16.length; i += 1) {
+      const sample = int16[i] / 32768;
+      channel[i] = sample;
+      const abs = Math.abs(sample);
+      if (abs > localPeak) localPeak = abs;
+    }
+    peak = Math.max(peak * 0.85, localPeak);
+    meter.style.width = `${Math.min(100, Math.round(peak * 140))}%`;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(master);
+    const now = ctx.currentTime;
+    if (nextTime < now + 0.02) nextTime = now + 0.02;
+    src.start(nextTime);
+    nextTime += buffer.duration;
   }
 
-  function handleControlMessage(msg) {
-    if (!msg || typeof msg !== 'object') return;
-    if (msg.type === 'speaker' && msg.speaker) {
-      state.speakers.set(msg.speaker.id, {
-        id: msg.speaker.id,
-        name: msg.speaker.name,
-        lastHeard: state.speakers.get(msg.speaker.id)?.lastHeard || 0
-      });
-      renderSpeakers();
-    }
-    if (msg.type === 'ready' || msg.type === 'started') {
-      if (typeof msg.selfDeaf === 'boolean') state.selfDeaf = msg.selfDeaf;
-      updateDeafButton();
-    }
-    if (msg.type === 'status' && typeof msg.selfDeaf === 'boolean') {
-      state.selfDeaf = msg.selfDeaf;
-      updateDeafButton();
-    }
+  async function unlock() {
+    if (ctx.state === 'suspended') await ctx.resume();
+    els.keepAliveAudio.srcObject = dest.stream;
+    try { await els.keepAliveAudio.play(); } catch { /* ignore */ }
   }
 
-  function handleBinaryFrame(buffer) {
-    const bytes = new Uint8Array(buffer);
-    if (bytes.length < 5 || bytes[0] !== 2) return;
-    const speakerId = bytes[1] | (bytes[2] << 8);
-    const pcmBytes = bytes.subarray(3);
-    if (pcmBytes.byteLength % 2 !== 0) return;
-    const samples = new Int16Array(pcmBytes.buffer, pcmBytes.byteOffset, pcmBytes.byteLength / 2);
-    const known = state.speakers.get(speakerId) || { id: speakerId, name: `Hablante ${speakerId}` };
-    known.lastHeard = Date.now();
-    state.speakers.set(speakerId, known);
-    state.audio?.enqueuePcm(samples);
+  function dispose() {
+    try { keepOsc.stop(); } catch { /* ignore */ }
+    try { ctx.close(); } catch { /* ignore */ }
+    els.keepAliveAudio.srcObject = null;
+    meter.style.width = '0%';
   }
 
-  async function connectAudioSocket() {
-    const ticketData = await api('/api/owner/voice-monitor/ws-ticket');
-    const ticket = ticketData?.ticket;
-    if (!ticket) throw new Error('No se recibió ticket de audio.');
+  return { enqueuePcm, unlock, dispose };
+}
 
-    return new Promise((resolve, reject) => {
-      const socket = new WebSocket(wsUrl(`/api/owner/voice-monitor/audio?ticket=${encodeURIComponent(ticket)}`));
-      socket.binaryType = 'arraybuffer';
-      let opened = false;
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator) {
+      state.wakeLock = await navigator.wakeLock.request('screen');
+      state.wakeLock.addEventListener('release', () => { state.wakeLock = null; });
+    }
+  } catch { /* ignore */ }
+}
 
-      socket.addEventListener('open', () => {
-        opened = true;
-        resolve(socket);
-      });
-      socket.addEventListener('message', (event) => {
-        if (typeof event.data === 'string') {
-          try {
-            handleControlMessage(JSON.parse(event.data));
-          } catch {
-            // ignore
-          }
-          return;
-        }
-        handleBinaryFrame(event.data);
-      });
-      socket.addEventListener('close', () => {
-        if (state.ws === socket) {
-          state.ws = null;
-          if (state.listening) {
-            setPill('warn', 'Reconectando…');
-            scheduleReconnect();
-          }
-        }
-      });
-      socket.addEventListener('error', () => {
-        if (!opened) reject(new Error('No se pudo abrir el WebSocket de audio.'));
-      });
+function releaseWakeLock() {
+  try { state.wakeLock?.release(); } catch { /* ignore */ }
+  state.wakeLock = null;
+}
+
+function setupMediaSession(label) {
+  if (!('mediaSession' in navigator)) return;
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: label || 'Audio en vivo',
+      artist: 'EyedBot Owner',
+      album: 'Monitor de voz',
+      artwork: [
+        { src: '/owner-app/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+        { src: '/owner-app/icons/icon-512.png', sizes: '512x512', type: 'image/png' }
+      ]
     });
-  }
+    navigator.mediaSession.playbackState = 'playing';
+    navigator.mediaSession.setActionHandler('pause', () => { stopListening().catch(() => {}); });
+    navigator.mediaSession.setActionHandler('stop', () => { stopListening().catch(() => {}); });
+    navigator.mediaSession.setActionHandler('play', () => {});
+  } catch { /* ignore */ }
+}
 
-  function scheduleReconnect() {
-    clearTimeout(state.reconnectTimer);
-    state.reconnectTimer = setTimeout(async () => {
-      if (!state.listening) return;
-      try {
-        state.ws = await connectAudioSocket();
-        setPill('live', 'Escuchando');
-        showToast('Audio reconectado');
-      } catch (error) {
-        setPill('err', 'Sin audio');
-        showToast(error.message);
-        scheduleReconnect();
+function clearMediaSession() {
+  if (!('mediaSession' in navigator)) return;
+  try {
+    navigator.mediaSession.playbackState = 'none';
+    navigator.mediaSession.metadata = null;
+  } catch { /* ignore */ }
+}
+
+function renderSpeakers() {
+  const box = document.getElementById('speakersList');
+  if (!state.speakers.size) {
+    box.innerHTML = '<p class="muted">Sin hablantes aún.</p>';
+    return;
+  }
+  const now = Date.now();
+  box.innerHTML = [...state.speakers.values()].map((sp) => {
+    const active = now - (sp.lastHeard || 0) < 800;
+    return `<div class="speaker ${active ? 'active' : ''}"><span>${escapeHtml(sp.name || `Hablante ${sp.id}`)}</span><span class="muted">${active ? 'hablando' : 'quieto'}</span></div>`;
+  }).join('');
+}
+
+function handleControlMessage(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'speaker' && msg.speaker) {
+    const prev = state.speakers.get(msg.speaker.id);
+    state.speakers.set(msg.speaker.id, {
+      id: msg.speaker.id,
+      name: msg.speaker.name,
+      lastHeard: prev?.lastHeard || 0
+    });
+    renderSpeakers();
+  }
+  if (typeof msg.selfDeaf === 'boolean') {
+    state.selfDeaf = msg.selfDeaf;
+    document.getElementById('btnToggleDeaf').textContent = state.selfDeaf
+      ? 'Dejar de ensordecer'
+      : 'Ensordecer bot';
+  }
+}
+
+function handleBinaryFrame(buffer) {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length < 5 || bytes[0] !== 2) return;
+  const speakerId = bytes[1] | (bytes[2] << 8);
+  const pcmBytes = bytes.subarray(3);
+  if (pcmBytes.byteLength % 2 !== 0) return;
+  const samples = new Int16Array(pcmBytes.buffer, pcmBytes.byteOffset, pcmBytes.byteLength / 2);
+  const known = state.speakers.get(speakerId) || { id: speakerId, name: `Hablante ${speakerId}` };
+  known.lastHeard = Date.now();
+  state.speakers.set(speakerId, known);
+  state.audio?.enqueuePcm(samples);
+}
+
+async function connectAudioSocket() {
+  const ticketData = await api('/api/owner/voice-monitor/ws-ticket');
+  const ticket = ticketData?.ticket;
+  if (!ticket) throw new Error('No se recibió ticket de audio.');
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(wsUrl(`/api/owner/voice-monitor/audio?ticket=${encodeURIComponent(ticket)}`));
+    socket.binaryType = 'arraybuffer';
+    let opened = false;
+    socket.addEventListener('open', () => { opened = true; resolve(socket); });
+    socket.addEventListener('message', (event) => {
+      if (typeof event.data === 'string') {
+        try { handleControlMessage(JSON.parse(event.data)); } catch { /* ignore */ }
+        return;
       }
-    }, 1500);
-  }
+      handleBinaryFrame(event.data);
+    });
+    socket.addEventListener('close', () => {
+      if (state.ws === socket) {
+        state.ws = null;
+        if (state.listening) {
+          setPill(document.getElementById('listenPill'), 'warn', 'Reconectando…');
+          scheduleReconnect();
+        }
+      }
+    });
+    socket.addEventListener('error', () => {
+      if (!opened) reject(new Error('No se pudo abrir el WebSocket de audio.'));
+    });
+  });
+}
 
-  function updateDeafButton() {
-    els.btnToggleDeaf.textContent = state.selfDeaf ? 'Dejar de ensordecer' : 'Ensordecer bot';
-  }
-
-  async function startListening() {
-    const guildId = els.guildSelect.value;
-    const channelId = els.channelSelect.value;
-    if (!guildId || !channelId) {
-      showToast('Elige servidor y canal');
-      return;
-    }
-    if (!els.consentCheck.checked) {
-      showToast('Marca el consentimiento para continuar');
-      return;
-    }
-
-    els.btnStartListen.disabled = true;
+function scheduleReconnect() {
+  clearTimeout(state.reconnectTimer);
+  state.reconnectTimer = setTimeout(async () => {
+    if (!state.listening) return;
     try {
-      state.audio?.dispose();
-      state.audio = createAudioEngine();
-      await state.audio.unlock();
-
-      const status = await api('/api/owner/voice-monitor/start', {
-        method: 'POST',
-        body: JSON.stringify({ guildId, channelId, consented: true })
-      });
-
-      state.currentGuildId = guildId;
-      state.currentChannelId = channelId;
-      state.selfDeaf = status?.selfDeaf === true;
-      state.speakers.clear();
-      renderSpeakers();
-      updateDeafButton();
-
       state.ws = await connectAudioSocket();
-      state.listening = true;
-      els.btnStopListen.disabled = false;
-      els.btnToggleDeaf.disabled = false;
-      setPill('live', 'Escuchando');
-      setupMediaSession(status?.channelName || 'Audio en vivo');
-      await requestWakeLock();
-      showToast('Escuchando en vivo. Puedes minimizar la app.');
+      setPill(document.getElementById('listenPill'), 'live', 'Escuchando');
+      showToast('Audio reconectado');
     } catch (error) {
-      state.listening = false;
-      try { state.ws?.close(); } catch { /* ignore */ }
-      state.ws = null;
-      state.audio?.dispose();
-      state.audio = null;
-      setPill('', 'Detenido');
+      setPill(document.getElementById('listenPill'), 'err', 'Sin audio');
       showToast(error.message);
-    } finally {
-      els.btnStartListen.disabled = false;
+      scheduleReconnect();
     }
-  }
+  }, 1500);
+}
 
-  async function stopListening({ userStop = true } = {}) {
-    clearTimeout(state.reconnectTimer);
+async function startListening() {
+  const guildId = document.getElementById('guildSelect').value;
+  const channelId = document.getElementById('channelSelect').value;
+  if (!guildId || !channelId) return showToast('Elige servidor y canal');
+  if (!document.getElementById('consentCheck').checked) return showToast('Marca el consentimiento');
+
+  const startBtn = document.getElementById('btnStartListen');
+  startBtn.disabled = true;
+  try {
+    state.audio?.dispose();
+    state.audio = createAudioEngine();
+    await state.audio.unlock();
+    const status = await api('/api/owner/voice-monitor/start', {
+      method: 'POST',
+      body: JSON.stringify({ guildId, channelId, consented: true })
+    });
+    state.selfDeaf = status?.selfDeaf === true;
+    state.speakers.clear();
+    renderSpeakers();
+    document.getElementById('btnToggleDeaf').textContent = state.selfDeaf
+      ? 'Dejar de ensordecer'
+      : 'Ensordecer bot';
+    state.ws = await connectAudioSocket();
+    state.listening = true;
+    document.getElementById('btnStopListen').disabled = false;
+    document.getElementById('btnToggleDeaf').disabled = false;
+    setPill(document.getElementById('listenPill'), 'live', 'Escuchando');
+    setupMediaSession(status?.channelName || 'Audio en vivo');
+    await requestWakeLock();
+    showToast('Escuchando en vivo');
+  } catch (error) {
     state.listening = false;
     try { state.ws?.close(); } catch { /* ignore */ }
     state.ws = null;
     state.audio?.dispose();
     state.audio = null;
-    releaseWakeLock();
-    clearMediaSession();
-    els.btnStopListen.disabled = true;
-    els.btnToggleDeaf.disabled = true;
-    setPill('', 'Detenido');
-    els.levelMeter.style.width = '0%';
+    setPill(document.getElementById('listenPill'), '', 'Detenido');
+    showToast(error.message);
+  } finally {
+    startBtn.disabled = false;
+  }
+}
 
-    if (userStop) {
-      try {
-        await api('/api/owner/voice-monitor/stop', { method: 'POST', body: '{}' });
-      } catch (error) {
-        showToast(error.message);
-        return;
-      }
-      showToast('Monitor detenido');
+async function stopListening() {
+  clearTimeout(state.reconnectTimer);
+  state.listening = false;
+  try { state.ws?.close(); } catch { /* ignore */ }
+  state.ws = null;
+  state.audio?.dispose();
+  state.audio = null;
+  releaseWakeLock();
+  clearMediaSession();
+  document.getElementById('btnStopListen').disabled = true;
+  document.getElementById('btnToggleDeaf').disabled = true;
+  setPill(document.getElementById('listenPill'), '', 'Detenido');
+  document.getElementById('levelMeter').style.width = '0%';
+  try {
+    await api('/api/owner/voice-monitor/stop', { method: 'POST', body: '{}' });
+    showToast('Monitor detenido');
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+async function toggleDeaf() {
+  try {
+    const status = await api('/api/owner/voice-monitor/self-deafen', {
+      method: 'POST',
+      body: JSON.stringify({ selfDeaf: !state.selfDeaf })
+    });
+    state.selfDeaf = status?.selfDeaf === true;
+    document.getElementById('btnToggleDeaf').textContent = state.selfDeaf
+      ? 'Dejar de ensordecer'
+      : 'Ensordecer bot';
+    showToast(state.selfDeaf ? 'Bot ensordecido' : 'Bot escuchando');
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+/* ---------------- Overview ---------------- */
+async function refreshOverview() {
+  const grid = document.getElementById('statsGrid');
+  const systemKv = document.getElementById('systemKv');
+  try {
+    const [stats, mode] = await Promise.all([
+      api('/api/stats'),
+      api('/api/owner/panel-mode').catch(() => null)
+    ]);
+    grid.innerHTML = [
+      ['Servidores', stats.guilds ?? '—'],
+      ['Usuarios cache', stats.users ?? '—'],
+      ['Canales', stats.channels ?? '—'],
+      ['Comandos', stats.commands ?? '—'],
+      ['Ping', stats.ping != null ? `${stats.ping} ms` : '—'],
+      ['Uptime', formatUptime(stats.uptime)]
+    ].map(([label, value]) => (
+      `<div class="stat"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`
+    )).join('');
+
+    const mem = stats.memory || {};
+    systemKv.innerHTML = [
+      ['Node', stats.nodeVersion || '—'],
+      ['Plataforma', stats.platform || '—'],
+      ['RSS', formatBytes(mem.rss)],
+      ['Heap usado', formatBytes(mem.heapUsed)],
+      ['Heap total', formatBytes(mem.heapTotal)]
+    ].map(([k, v]) => `<div><span>${escapeHtml(k)}</span><strong>${escapeHtml(v)}</strong></div>`).join('');
+
+    const enabled = mode?.ownerModeEnabled !== false;
+    document.getElementById('ownerModeLine').textContent = enabled
+      ? 'Modo propietario activo'
+      : 'Modo propietario desactivado (te ves como usuario normal en el panel)';
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+async function setOwnerMode(enabled) {
+  try {
+    await api('/api/owner/panel-mode', {
+      method: 'POST',
+      body: JSON.stringify({ enabled })
+    });
+    showToast(enabled ? 'Modo propietario activo' : 'Modo propietario desactivado');
+    await refreshOverview();
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+/* ---------------- Users ---------------- */
+function renderUsers(filter = '') {
+  const q = filter.trim().toLowerCase();
+  const list = document.getElementById('usersList');
+  const users = state.usersCache.filter((u) => {
+    if (!q) return true;
+    return `${u.globalName} ${u.username} ${u.userId}`.toLowerCase().includes(q);
+  }).slice(0, 40);
+
+  if (!users.length) {
+    list.innerHTML = '<p class="muted">Sin resultados.</p>';
+    return;
+  }
+
+  list.innerHTML = users.map((u) => {
+    const name = u.globalName || u.username || u.userId;
+    const billing = u.billing?.active ? 'EyedPlus+' : (u.billing?.status || 'inactive');
+    return `
+      <div class="item" data-user="${escapeHtml(u.userId)}">
+        <div class="item-head">
+          <div>
+            <strong>${escapeHtml(name)}</strong>
+            <div class="muted">${escapeHtml(u.userId)} · ${escapeHtml(u.loginCount || 0)} accesos · ${escapeHtml(u.managedGuildCount || u.guildCount || 0)} guilds</div>
+            <div class="muted">Último: ${escapeHtml(formatDate(u.lastLoginAt))}</div>
+          </div>
+          <span class="pill ${u.billing?.active ? 'ok' : ''}">${escapeHtml(billing)}</span>
+        </div>
+        <div class="item-actions">
+          <button type="button" class="btn btn-sm btn-ok" data-bill="grant">Plus 30d</button>
+          <button type="button" class="btn btn-sm" data-bill="trial">Prueba 7d</button>
+          <button type="button" class="btn btn-sm btn-danger" data-bill="revoke">Quitar</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+async function refreshUsers() {
+  try {
+    const data = await api('/api/admin/login-registry');
+    const summary = data.summary || {};
+    document.getElementById('registrySummary').textContent =
+      `${summary.uniqueUsers ?? '—'} usuarios · ${summary.totalLogins ?? '—'} accesos · ${summary.uniqueGuildsSeen ?? '—'} servidores`;
+    state.usersCache = Array.isArray(data.users) ? data.users : [];
+    renderUsers(document.getElementById('userSearch').value);
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+async function billingAction(userId, action) {
+  const body = action === 'revoke'
+    ? { action: 'revoke' }
+    : { action, days: action === 'trial' ? 7 : 30 };
+  try {
+    await api(`/api/admin/user/${encodeURIComponent(userId)}/billing`, {
+      method: 'PUT',
+      body: JSON.stringify(body)
+    });
+    showToast('Billing actualizado');
+    await refreshUsers();
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+/* ---------------- Web config ---------------- */
+function renderWebConfig(config) {
+  const form = document.getElementById('webConfigForm');
+  const pages = config.pages || {};
+  const modules = config.modules || {};
+  const premium = config.premiumRequired;
+  const premiumMode = premium === true ? 'on' : premium === false ? 'off' : 'env';
+
+  form.innerHTML = `
+    <label class="toggle-row"><div><strong>Mantenimiento</strong><small>Bloquea el panel para no owners</small></div>
+      <label class="switch"><input type="checkbox" id="cfgMaintenance" ${config.maintenanceMode ? 'checked' : ''} /><span></span></label>
+    </label>
+    <label class="field">Mensaje de mantenimiento
+      <input type="text" id="cfgMaintenanceMsg" value="${escapeHtml(config.maintenanceMessage || '')}" />
+    </label>
+    <label class="toggle-row"><div><strong>Permitir nuevos logins</strong><small>Cierra registros si lo apagas</small></div>
+      <label class="switch"><input type="checkbox" id="cfgNewLogins" ${config.allowNewLogins !== false ? 'checked' : ''} /><span></span></label>
+    </label>
+    <label class="toggle-row"><div><strong>Billing activo</strong><small>Webpay / suscripciones</small></div>
+      <label class="switch"><input type="checkbox" id="cfgBilling" ${config.billingEnabled !== false ? 'checked' : ''} /><span></span></label>
+    </label>
+    <label class="field">Premium requerido
+      <select id="cfgPremium">
+        <option value="env" ${premiumMode === 'env' ? 'selected' : ''}>Seguir env</option>
+        <option value="on" ${premiumMode === 'on' ? 'selected' : ''}>Forzar ON</option>
+        <option value="off" ${premiumMode === 'off' ? 'selected' : ''}>Forzar OFF</option>
+      </select>
+    </label>
+    <p class="muted">Páginas públicas</p>
+    ${Object.keys(pages).map((key) => `
+      <label class="toggle-row"><div><strong>${escapeHtml(key)}</strong></div>
+        <label class="switch"><input type="checkbox" data-page="${escapeHtml(key)}" ${pages[key] !== false ? 'checked' : ''} /><span></span></label>
+      </label>`).join('')}
+    <p class="muted">Módulos del panel</p>
+    ${Object.keys(modules).map((key) => `
+      <label class="toggle-row"><div><strong>${escapeHtml(key)}</strong></div>
+        <label class="switch"><input type="checkbox" data-module="${escapeHtml(key)}" ${modules[key] !== false ? 'checked' : ''} /><span></span></label>
+      </label>`).join('')}
+  `;
+}
+
+async function refreshWebConfig() {
+  try {
+    state.webConfig = await api('/api/admin/web-config');
+    renderWebConfig(state.webConfig);
+  } catch (error) {
+    document.getElementById('webConfigForm').innerHTML = `<p class="muted">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+async function saveWebConfig() {
+  const premiumMode = document.getElementById('cfgPremium')?.value || 'env';
+  const premiumRequired = premiumMode === 'on' ? true : premiumMode === 'off' ? false : null;
+  const pages = {};
+  const modules = {};
+  document.querySelectorAll('[data-page]').forEach((el) => { pages[el.dataset.page] = el.checked; });
+  document.querySelectorAll('[data-module]').forEach((el) => { modules[el.dataset.module] = el.checked; });
+  try {
+    state.webConfig = await api('/api/admin/web-config', {
+      method: 'PUT',
+      body: JSON.stringify({
+        maintenanceMode: document.getElementById('cfgMaintenance')?.checked === true,
+        maintenanceMessage: document.getElementById('cfgMaintenanceMsg')?.value || '',
+        allowNewLogins: document.getElementById('cfgNewLogins')?.checked !== false,
+        billingEnabled: document.getElementById('cfgBilling')?.checked !== false,
+        premiumRequired,
+        pages,
+        modules
+      })
+    });
+    renderWebConfig(state.webConfig);
+    showToast('Configuración web guardada');
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+/* ---------------- Bots ---------------- */
+function renderBots() {
+  const list = document.getElementById('botsList');
+  const chatSelect = document.getElementById('chatBotSelect');
+  const bots = state.botsCache;
+  if (!bots.length) {
+    list.innerHTML = '<p class="muted">No hay bots auxiliares.</p>';
+    chatSelect.innerHTML = '<option value="">Sin bots</option>';
+    return;
+  }
+  chatSelect.innerHTML = '<option value="">Elige un bot</option>' + bots.map((b) =>
+    `<option value="${escapeHtml(b.id)}">${escapeHtml(b.label || b.slug || b.id)}</option>`).join('');
+
+  list.innerHTML = bots.map((b) => `
+    <div class="item" data-bot="${escapeHtml(b.id)}">
+      <div class="item-head">
+        <div>
+          <strong>${escapeHtml(b.label || b.slug || b.id)}</strong>
+          <div class="muted">${escapeHtml(b.id)} · ${escapeHtml(b.username || '—')}</div>
+        </div>
+        <span class="pill ${b.panelEnabled ? 'ok' : 'warn'}">${b.panelEnabled ? 'panel on' : 'panel off'}</span>
+      </div>
+      <div class="item-actions">
+        <button type="button" class="btn btn-sm" data-bot-action="toggle">${b.panelEnabled ? 'Desactivar panel' : 'Activar panel'}</button>
+      </div>
+    </div>`).join('');
+}
+
+async function refreshBots() {
+  try {
+    const data = await api('/api/admin/bots');
+    state.botsCache = Array.isArray(data.bots) ? data.bots : [];
+    renderBots();
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+async function toggleBotPanel(botId) {
+  const bot = state.botsCache.find((b) => String(b.id) === String(botId));
+  if (!bot) return;
+  try {
+    await api(`/api/admin/bots/${encodeURIComponent(botId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ panelEnabled: !bot.panelEnabled })
+    });
+    showToast('Bot actualizado');
+    await refreshBots();
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+async function loadChatGuilds(botId) {
+  const guildSelect = document.getElementById('chatGuildSelect');
+  const channelSelect = document.getElementById('chatChannelSelect');
+  channelSelect.disabled = true;
+  channelSelect.innerHTML = '<option value="">—</option>';
+  if (!botId) {
+    guildSelect.disabled = true;
+    guildSelect.innerHTML = '<option value="">—</option>';
+    return;
+  }
+  guildSelect.disabled = false;
+  guildSelect.innerHTML = '<option value="">Cargando…</option>';
+  try {
+    const data = await api(`/api/admin/bots/${encodeURIComponent(botId)}/guilds`);
+    const guilds = Array.isArray(data.guilds) ? data.guilds : (Array.isArray(data) ? data : []);
+    guildSelect.innerHTML = guilds.length
+      ? '<option value="">Elige servidor</option>' + guilds.map((g) =>
+        `<option value="${escapeHtml(g.id)}">${escapeHtml(g.name || g.id)}</option>`).join('')
+      : '<option value="">Sin servidores</option>';
+  } catch (error) {
+    guildSelect.innerHTML = '<option value="">Error</option>';
+    showToast(error.message);
+  }
+}
+
+async function loadChatChannels(botId, guildId) {
+  const channelSelect = document.getElementById('chatChannelSelect');
+  if (!botId || !guildId) {
+    channelSelect.disabled = true;
+    channelSelect.innerHTML = '<option value="">—</option>';
+    return;
+  }
+  channelSelect.disabled = false;
+  channelSelect.innerHTML = '<option value="">Cargando…</option>';
+  try {
+    const data = await api(`/api/admin/bots/${encodeURIComponent(botId)}/guilds/${encodeURIComponent(guildId)}/channels`);
+    const channels = Array.isArray(data.channels) ? data.channels : (Array.isArray(data) ? data : []);
+    channelSelect.innerHTML = channels.length
+      ? '<option value="">Elige canal</option>' + channels.map((c) =>
+        `<option value="${escapeHtml(c.id)}">#${escapeHtml(c.name || c.id)}</option>`).join('')
+      : '<option value="">Sin canales</option>';
+  } catch (error) {
+    channelSelect.innerHTML = '<option value="">Error</option>';
+    showToast(error.message);
+  }
+}
+
+async function sendBotChat() {
+  const botId = document.getElementById('chatBotSelect').value;
+  const channelId = document.getElementById('chatChannelSelect').value;
+  const content = document.getElementById('chatMessage').value.trim();
+  if (!botId || !channelId || !content) return showToast('Completa bot, canal y mensaje');
+  try {
+    await api(`/api/admin/bots/${encodeURIComponent(botId)}/chat`, {
+      method: 'POST',
+      body: JSON.stringify({ channelId, content })
+    });
+    document.getElementById('chatMessage').value = '';
+    showToast('Mensaje enviado');
+    await loadBotChat();
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+async function loadBotChat() {
+  const botId = document.getElementById('chatBotSelect').value;
+  const channelId = document.getElementById('chatChannelSelect').value;
+  const box = document.getElementById('chatLog');
+  if (!botId) return;
+  try {
+    const qs = channelId ? `?channelId=${encodeURIComponent(channelId)}` : '';
+    const data = await api(`/api/admin/bots/${encodeURIComponent(botId)}/chat${qs}`);
+    const messages = Array.isArray(data.messages) ? data.messages : (Array.isArray(data) ? data : []);
+    box.textContent = messages.length
+      ? messages.slice(0, 30).map((m) => {
+        const who = m.author?.username || m.username || m.authorId || '?';
+        return `[${formatDate(m.createdAt || m.timestamp)}] ${who}: ${m.content || ''}`;
+      }).join('\n')
+      : 'Sin mensajes.';
+  } catch (error) {
+    box.textContent = error.message;
+  }
+}
+
+/* ---------------- Guild control ---------------- */
+function renderGuildControl(filter = '') {
+  const q = filter.trim().toLowerCase();
+  const list = document.getElementById('guildControlList');
+  const rows = state.guildControlCache.filter((g) => {
+    if (!q) return true;
+    return `${g.name} ${g.guildId}`.toLowerCase().includes(q);
+  }).slice(0, 60);
+
+  if (!rows.length) {
+    list.innerHTML = '<p class="muted">Sin servidores.</p>';
+    return;
+  }
+
+  list.innerHTML = rows.map((g) => `
+    <div class="item" data-guild="${escapeHtml(g.guildId)}">
+      <div class="item-head">
+        <div>
+          <strong>${escapeHtml(g.name)}</strong>
+          <div class="muted">${escapeHtml(g.guildId)}${g.memberCount != null ? ` · ${escapeHtml(g.memberCount)} miembros` : ''}</div>
+        </div>
+      </div>
+      <div class="stack" style="margin-top:8px">
+        <label class="toggle-row"><div><strong>Sin comandos</strong></div>
+          <label class="switch"><input type="checkbox" data-flag="commandsDisabled" ${g.commandsDisabled ? 'checked' : ''} /><span></span></label>
+        </label>
+        <label class="toggle-row"><div><strong>Sin recolección</strong></div>
+          <label class="switch"><input type="checkbox" data-flag="dataCollectionDisabled" ${g.dataCollectionDisabled ? 'checked' : ''} /><span></span></label>
+        </label>
+        <label class="toggle-row"><div><strong>Oculto del panel</strong></div>
+          <label class="switch"><input type="checkbox" data-flag="hiddenFromPanel" ${g.hiddenFromPanel ? 'checked' : ''} /><span></span></label>
+        </label>
+      </div>
+    </div>`).join('');
+}
+
+async function refreshGuildControl() {
+  try {
+    const data = await api('/api/admin/main-bot/guild-control');
+    state.guildControlCache = Array.isArray(data.guilds) ? data.guilds : [];
+    renderGuildControl(document.getElementById('guildControlSearch').value);
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+async function patchGuildControl(guildId, patch) {
+  try {
+    await api(`/api/admin/main-bot/guild-control/${encodeURIComponent(guildId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(patch)
+    });
+    const row = state.guildControlCache.find((g) => String(g.guildId) === String(guildId));
+    if (row) Object.assign(row, patch);
+    showToast('Servidor actualizado');
+  } catch (error) {
+    showToast(error.message);
+    await refreshGuildControl();
+  }
+}
+
+/* ---------------- Logs ---------------- */
+async function refreshLogs() {
+  const level = document.getElementById('logLevel').value;
+  const qs = new URLSearchParams({ limit: '120' });
+  if (level) qs.set('level', level);
+  const box = document.getElementById('logsBox');
+  try {
+    const logs = await api(`/api/logs?${qs.toString()}`);
+    const rows = Array.isArray(logs) ? logs : [];
+    box.innerHTML = rows.length
+      ? rows.map((log) => {
+        const cls = log.level === 'error' ? 'log-error' : log.level === 'warn' ? 'log-warn' : 'log-info';
+        return `<div class="${cls}">[${escapeHtml(formatDate(log.timestamp))}] ${escapeHtml(log.level)} · ${escapeHtml(log.message)}</div>`;
+      }).join('')
+      : '<div class="muted">Sin logs.</div>';
+  } catch (error) {
+    box.textContent = error.message;
+  }
+}
+
+/* ---------------- Wiring ---------------- */
+function bindEvents() {
+  document.getElementById('btnLogin').addEventListener('click', login);
+  document.getElementById('btnRetryAuth').addEventListener('click', () => refreshAuth());
+  document.getElementById('btnLogout').addEventListener('click', logout);
+  document.getElementById('btnSaveApi').addEventListener('click', () => {
+    const next = normalizeBase(els.apiBaseInput.value);
+    state.apiBase = next;
+    if (next) localStorage.setItem(STORAGE_KEY, next);
+    else localStorage.removeItem(STORAGE_KEY);
+    els.apiBaseInput.value = next;
+    updateApiHint();
+    showToast('URL guardada');
+    refreshAuth();
+  });
+  document.getElementById('btnUseSameOrigin').addEventListener('click', () => {
+    state.apiBase = '';
+    localStorage.removeItem(STORAGE_KEY);
+    els.apiBaseInput.value = '';
+    updateApiHint();
+    refreshAuth();
+  });
+
+  document.getElementById('guildSelect').addEventListener('change', (e) => loadVoiceChannels(e.target.value));
+  document.getElementById('btnStartListen').addEventListener('click', () => startListening());
+  document.getElementById('btnStopListen').addEventListener('click', () => stopListening());
+  document.getElementById('btnToggleDeaf').addEventListener('click', () => toggleDeaf());
+
+  document.getElementById('btnRefreshOverview').addEventListener('click', () => refreshOverview());
+  document.getElementById('btnOwnerModeOn').addEventListener('click', () => setOwnerMode(true));
+  document.getElementById('btnOwnerModeOff').addEventListener('click', () => setOwnerMode(false));
+
+  document.getElementById('btnRefreshUsers').addEventListener('click', () => refreshUsers());
+  document.getElementById('userSearch').addEventListener('input', (e) => renderUsers(e.target.value));
+  document.getElementById('usersList').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-bill]');
+    if (!btn) return;
+    const item = btn.closest('[data-user]');
+    if (!item) return;
+    billingAction(item.dataset.user, btn.dataset.bill);
+  });
+
+  document.getElementById('btnSaveWeb').addEventListener('click', () => saveWebConfig());
+
+  document.getElementById('btnRefreshBots').addEventListener('click', () => refreshBots());
+  document.getElementById('botsList').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-bot-action="toggle"]');
+    if (!btn) return;
+    const item = btn.closest('[data-bot]');
+    if (item) toggleBotPanel(item.dataset.bot);
+  });
+  document.getElementById('chatBotSelect').addEventListener('change', (e) => loadChatGuilds(e.target.value));
+  document.getElementById('chatGuildSelect').addEventListener('change', (e) => {
+    loadChatChannels(document.getElementById('chatBotSelect').value, e.target.value);
+  });
+  document.getElementById('btnSendChat').addEventListener('click', () => sendBotChat());
+  document.getElementById('btnLoadChat').addEventListener('click', () => loadBotChat());
+
+  document.getElementById('btnRefreshGuildControl').addEventListener('click', () => refreshGuildControl());
+  document.getElementById('guildControlSearch').addEventListener('input', (e) => renderGuildControl(e.target.value));
+  document.getElementById('guildControlList').addEventListener('change', (e) => {
+    const input = e.target.closest('[data-flag]');
+    if (!input) return;
+    const item = input.closest('[data-guild]');
+    if (!item) return;
+    patchGuildControl(item.dataset.guild, { [input.dataset.flag]: input.checked });
+  });
+
+  document.getElementById('btnRefreshLogs').addEventListener('click', () => refreshLogs());
+  document.getElementById('logLevel').addEventListener('change', () => refreshLogs());
+
+  els.mainNav.querySelectorAll('button').forEach((btn) => {
+    btn.addEventListener('click', () => setView(btn.dataset.view));
+  });
+
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible' && state.listening) {
+      await state.audio?.unlock();
+      await requestWakeLock();
+      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
     }
-  }
+  });
 
-  async function toggleDeaf() {
-    try {
-      const next = !state.selfDeaf;
-      const status = await api('/api/owner/voice-monitor/self-deafen', {
-        method: 'POST',
-        body: JSON.stringify({ selfDeaf: next })
-      });
-      state.selfDeaf = status?.selfDeaf === true;
-      updateDeafButton();
-      showToast(state.selfDeaf ? 'Bot ensordecido' : 'Bot escuchando de nuevo');
-    } catch (error) {
-      showToast(error.message);
-    }
-  }
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    state.deferredInstall = event;
+    document.getElementById('btnInstall').classList.remove('hidden');
+  });
+  document.getElementById('btnInstall').addEventListener('click', async () => {
+    if (!state.deferredInstall) return;
+    state.deferredInstall.prompt();
+    await state.deferredInstall.userChoice;
+    state.deferredInstall = null;
+    document.getElementById('btnInstall').classList.add('hidden');
+  });
+}
 
-  async function refreshTools() {
-    try {
-      const [stats, registry] = await Promise.all([
-        api('/api/stats').catch(() => null),
-        api('/api/admin/login-registry').catch(() => null)
-      ]);
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
 
-      if (stats) {
-        const guilds = stats.guilds ?? stats.guildCount ?? stats.servers ?? '—';
-        const users = stats.users ?? stats.userCount ?? stats.members ?? '—';
-        const uptime = stats.uptime
-          ? formatUptime(stats.uptime)
-          : (stats.uptimeHuman || '—');
-        const ping = stats.ping ?? stats.wsPing ?? '—';
-        els.statsGrid.innerHTML = [
-          ['Servidores', guilds],
-          ['Usuarios', users],
-          ['Uptime', uptime],
-          ['Ping', typeof ping === 'number' ? `${ping} ms` : ping]
-        ].map(([label, value]) => (
-          `<div class="stat"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`
-        )).join('');
-      }
+setInterval(() => {
+  if (state.listening && state.speakers.size) renderSpeakers();
+}, 500);
 
-      if (registry) {
-        const summary = registry.summary || {};
-        els.registrySummary.textContent =
-          `${summary.uniqueUsers ?? '—'} usuarios · ${summary.totalLogins ?? '—'} accesos · ${summary.uniqueGuildsSeen ?? '—'} servidores vistos`;
-        const users = Array.isArray(registry.users) ? registry.users.slice(0, 8) : [];
-        els.registryList.innerHTML = users.length
-          ? users.map((u) => {
-            const name = u.globalName || u.username || u.userId;
-            return `<div class="speaker"><span>${escapeHtml(name)}</span><span class="muted">${escapeHtml(u.loginCount || 0)} logins</span></div>`;
-          }).join('')
-          : '<p class="muted">Sin datos recientes.</p>';
-      }
-    } catch (error) {
-      showToast(error.message);
-    }
-  }
-
-  function formatUptime(seconds) {
-    const total = Math.max(0, Number(seconds) || 0);
-    const h = Math.floor(total / 3600);
-    const m = Math.floor((total % 3600) / 60);
-    if (h > 48) return `${Math.floor(h / 24)}d ${h % 24}h`;
-    return `${h}h ${m}m`;
-  }
-
-  function bindEvents() {
-    els.btnLogin.addEventListener('click', login);
-    els.btnRetryAuth.addEventListener('click', () => refreshAuth());
-    els.btnLogout.addEventListener('click', logout);
-    els.btnSaveApi.addEventListener('click', () => {
-      const next = normalizeBase(els.apiBaseInput.value);
-      state.apiBase = next;
-      if (next) localStorage.setItem(STORAGE_KEY, next);
-      else localStorage.removeItem(STORAGE_KEY);
-      els.apiBaseInput.value = next;
-      updateApiHint();
-      showToast('URL guardada');
-      refreshAuth();
-    });
-    els.btnUseSameOrigin.addEventListener('click', () => {
-      state.apiBase = '';
-      localStorage.removeItem(STORAGE_KEY);
-      els.apiBaseInput.value = '';
-      updateApiHint();
-      refreshAuth();
-    });
-    els.guildSelect.addEventListener('change', () => {
-      loadChannels(els.guildSelect.value);
-    });
-    els.btnStartListen.addEventListener('click', () => startListening());
-    els.btnStopListen.addEventListener('click', () => stopListening({ userStop: true }));
-    els.btnToggleDeaf.addEventListener('click', () => toggleDeaf());
-    els.btnRefreshStats.addEventListener('click', () => refreshTools());
-
-    els.mainNav.querySelectorAll('button').forEach((btn) => {
-      btn.addEventListener('click', () => setView(btn.dataset.view));
-    });
-
-    document.addEventListener('visibilitychange', async () => {
-      if (document.visibilityState === 'visible' && state.listening) {
-        await state.audio?.unlock();
-        await requestWakeLock();
-        if ('mediaSession' in navigator) {
-          navigator.mediaSession.playbackState = 'playing';
-        }
-      }
-    });
-
-    window.addEventListener('beforeunload', () => {
-      if (state.listening) {
-        try { state.ws?.close(); } catch { /* ignore */ }
-      }
-    });
-
-    window.addEventListener('beforeinstallprompt', (event) => {
-      event.preventDefault();
-      state.deferredInstall = event;
-      els.btnInstall.classList.remove('hidden');
-    });
-    els.btnInstall.addEventListener('click', async () => {
-      if (!state.deferredInstall) return;
-      state.deferredInstall.prompt();
-      await state.deferredInstall.userChoice;
-      state.deferredInstall = null;
-      els.btnInstall.classList.add('hidden');
-    });
-  }
-
-  function registerServiceWorker() {
-    if (!('serviceWorker' in navigator)) return;
-    navigator.serviceWorker.register('./sw.js').catch((error) => {
-      console.warn('SW no registrado:', error);
-    });
-  }
-
-  // Re-render suave de speakers activos
-  setInterval(() => {
-    if (state.listening && state.speakers.size) renderSpeakers();
-  }, 500);
-
-  loadApiBase();
-  bindEvents();
-  registerServiceWorker();
-  refreshAuth();
-})();
+loadApiBase();
+bindEvents();
+registerServiceWorker();
+refreshAuth();

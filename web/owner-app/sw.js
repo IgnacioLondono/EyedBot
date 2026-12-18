@@ -1,5 +1,5 @@
 /* EyedBot Owner mini-app — service worker (shell offline + install). */
-const CACHE = 'eyedbot-owner-v1';
+const CACHE = 'eyedbot-owner-v2';
 const PRECACHE = [
   '/owner-app/',
   '/owner-app/index.html',
