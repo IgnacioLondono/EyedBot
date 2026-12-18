@@ -3599,6 +3599,8 @@ app.get('/api/media/discord-avatar/:userId', async (req, res) => {
             validateStatus: (status) => status >= 200 && status < 400
         });
 
+        res.removeHeader('Cross-Origin-Opener-Policy');
+        res.removeHeader('Origin-Agent-Cluster');
         res.setHeader('Content-Type', imgRes.headers['content-type'] || 'image/png');
         res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
         res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
