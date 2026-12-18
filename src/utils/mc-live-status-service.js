@@ -304,6 +304,29 @@ async function getPlayerDimension(name) {
     }
 }
 
+function isTruthyVanishFlag(raw) {
+    const v = stripMcFormatting(raw).trim().toLowerCase();
+    if (!v || v.startsWith('%')) return false;
+    return /^(yes|y|true|si|sí|on|1|verdadero)$/i.test(v);
+}
+
+/**
+ * Essentials vanish vía PlaceholderAPI (%essentials_vanished%).
+ * Los admins en vanish no deben aparecer en el panel público.
+ */
+async function isPlayerVanished(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return false;
+    try {
+        const body = await rcon.sendCommand(
+            `papi parse ${clean} %essentials_vanished%`
+        );
+        return isTruthyVanishFlag(body);
+    } catch {
+        return false;
+    }
+}
+
 function parseChatFromLog(maxLines = CHAT_LINES) {
     try {
         if (!fs.existsSync(LOG_PATH)) return [];
@@ -449,15 +472,24 @@ async function collectSnapshot() {
 
     players = parseListOutput(listBody).slice(0, 20);
     const counts = parseListCounts(listBody);
-    onlineCount = counts.online ?? players.length;
     maxPlayers = counts.max ?? 20;
 
-    const dims = [];
+    // Ocultar vanish (Essentials): RCON/list sigue viéndolos, el panel no.
+    const visible = [];
     for (const name of players) {
+        // eslint-disable-next-line no-await-in-loop
+        if (await isPlayerVanished(name)) continue;
+        visible.push(name);
+    }
+
+    const dims = [];
+    for (const name of visible) {
         // eslint-disable-next-line no-await-in-loop
         const dim = await getPlayerDimension(name);
         dims.push({ name, dim });
     }
+
+    onlineCount = dims.length;
 
     const worlds = await getWorldFlags();
     return {
