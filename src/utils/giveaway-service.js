@@ -330,6 +330,7 @@ module.exports = {
     JOIN_PREFIX,
     parseDurationMinutes,
     formatRemaining,
+    pickWinners,
     buildGiveawayEmbed,
     buildGiveawayComponents,
     buildEventEmbed,

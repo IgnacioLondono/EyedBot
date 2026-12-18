@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Loader2, Save, UserPlus } from "lucide-react";
 import {
   getMyBots,
-  updateOwnerBotAvatar,
-  updateOwnerBotBanner,
-  updateOwnerBotProfile,
+  updateMyBotAvatar,
+  updateMyBotBanner,
+  updateMyBotProfile,
 } from "@/lib/api/endpoints";
 import { useToast } from "@/components/providers/ToastProvider";
 import { Alert } from "@/components/ui/Alert";
@@ -99,8 +99,8 @@ export function MyBotsTab() {
       form.append(type, file);
       const data =
         type === "avatar"
-          ? await updateOwnerBotAvatar(selectedBotId, form)
-          : await updateOwnerBotBanner(selectedBotId, form);
+          ? await updateMyBotAvatar(selectedBotId, form)
+          : await updateMyBotBanner(selectedBotId, form);
       const updated = parseBot(asRecord(data).bot);
       setBots((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
       toast({
@@ -127,7 +127,7 @@ export function MyBotsTab() {
     if (!selectedBotId) return;
     setBusy("description");
     try {
-      const data = await updateOwnerBotProfile(selectedBotId, { description: editDescription });
+      const data = await updateMyBotProfile(selectedBotId, { description: editDescription });
       const updated = parseBot(asRecord(data).bot);
       setBots((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
       toast({ title: "Descripcion guardada", tone: "success" });

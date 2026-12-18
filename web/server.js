@@ -2717,17 +2717,31 @@ app.get('/logout', (req, res) => {
 });
 
 // Middleware para verificar autenticación
+function isApiHttpRequest(req) {
+    const original = String(req.originalUrl || '');
+    const base = String(req.baseUrl || '');
+    const path = String(req.path || '');
+    // app.use('/api/guild/:guildId', …) deja req.path sin el prefijo /api/
+    if (original.startsWith('/api/') || base.startsWith('/api/') || path.startsWith('/api/')) {
+        return true;
+    }
+    const accept = String(req.get('accept') || '');
+    if (accept.includes('application/json')) return true;
+    const xhr = String(req.get('x-requested-with') || '').toLowerCase();
+    return xhr === 'xmlhttprequest';
+}
+
 function requireAuth(req, res, next) {
     if (!req.session || !req.session.user) {
-        console.log('⚠️ Intento de acceso sin autenticación a:', req.path);
-        if (req.path.startsWith('/api/')) {
+        console.log('⚠️ Intento de acceso sin autenticación a:', req.originalUrl || req.path);
+        if (isApiHttpRequest(req)) {
             return res.status(401).json({ error: 'No autenticado', redirect: '/login' });
         }
         return res.redirect('/login');
     }
 
     if (webPanelConfigStore.isMaintenanceMode() && !isOwnerUser(req.session.user)) {
-        if (req.path.startsWith('/api/')) {
+        if (isApiHttpRequest(req)) {
             return res.status(503).json({
                 error: 'Panel en mantenimiento',
                 code: 'maintenance_mode',
@@ -3076,12 +3090,10 @@ app.get('/api/panel/bootstrap', requireAuth, async (req, res) => {
 
 app.get('/api/user/my-bots', requireAuth, async (req, res) => {
     try {
-        const ownerBotManager = require('../src/utils/owner-bot-manager');
-        const assignedBots = ownerBotManager.listBotsForAssignee(req.session.user?.id);
-
+        const manager = require('../src/utils/owner-bot-manager');
+        const assignedBots = manager.listBotsForAssignee(req.session.user?.id);
         const botsWithDetails = assignedBots.map((b) => {
-            const rt = runtime.get(b.id);
-            const client = rt?.client;
+            const client = manager.getRuntimeClient(b.id);
             const user = client?.user;
             return {
                 id: b.id,
@@ -3766,6 +3778,98 @@ function ownerBotError(res, error, fallback = 'Error en bot auxiliar') {
     return res.status(statusCode).json({ error: error?.message || fallback });
 }
 
+function enrichAssignedBotPublic(b) {
+    const client = ownerBotManager.getRuntimeClient(b.id);
+    const user = client?.user;
+    return {
+        id: b.id,
+        slug: b.slug,
+        label: b.label,
+        description: b.description || '',
+        avatarUrl: b.avatarUrl || (user ? user.displayAvatarURL({ size: 256 }) : null),
+        bannerUrl: b.bannerUrl || (user ? user.bannerURL?.({ size: 512 }) : null),
+        username: b.username || (user ? user.username : ''),
+        applicationId: b.applicationId,
+        panelPath: b.panelPath,
+        status: b.status,
+        enabled: b.enabled,
+        panelEnabled: b.panelEnabled
+    };
+}
+
+function requireAssigneeBotAccess(req, res, botId) {
+    const id = String(botId || '').trim();
+    if (!id) {
+        res.status(400).json({ error: 'Falta botId' });
+        return null;
+    }
+    const record = ownerBotManager.getRecordById(id);
+    if (!record) {
+        res.status(404).json({ error: 'Bot no encontrado' });
+        return null;
+    }
+    const allowed = ownerBotManager.userCanAccessTenant(record, req.session?.user?.id, {
+        isOwner: isOwnerUser(req.session?.user)
+    });
+    if (!allowed) {
+        res.status(403).json({ error: 'No tienes acceso a este bot' });
+        return null;
+    }
+    return record;
+}
+
+app.post('/api/user/my-bots/:botId/profile', requireAuth, async (req, res) => {
+    try {
+        const record = requireAssigneeBotAccess(req, res, req.params.botId);
+        if (!record) return;
+        const bot = await ownerBotManager.updateBotProfile(record.id, {
+            description: req.body?.description
+        });
+        return res.json({ bot: enrichAssignedBotPublic(bot) });
+    } catch (error) {
+        console.error('Error en /api/user/my-bots/:botId/profile:', error);
+        return ownerBotError(res, error, 'No se pudo actualizar el perfil');
+    }
+});
+
+app.post('/api/user/my-bots/:botId/avatar', requireAuth, handleOwnerBotAvatarUpload, async (req, res) => {
+    try {
+        const record = requireAssigneeBotAccess(req, res, req.params.botId);
+        if (!record) return;
+        if (!req.file?.buffer?.length) {
+            return res.status(400).json({ error: 'No se recibió ninguna imagen' });
+        }
+        const bot = await ownerBotManager.updateBotAvatar(
+            record.id,
+            req.file.buffer,
+            req.file.mimetype || 'image/png'
+        );
+        return res.json({ bot: enrichAssignedBotPublic(bot) });
+    } catch (error) {
+        console.error('Error en /api/user/my-bots/:botId/avatar:', error);
+        return ownerBotError(res, error, 'No se pudo actualizar el avatar');
+    }
+});
+
+app.post('/api/user/my-bots/:botId/banner', requireAuth, handleOwnerBotBannerUpload, async (req, res) => {
+    try {
+        const record = requireAssigneeBotAccess(req, res, req.params.botId);
+        if (!record) return;
+        if (!req.file?.buffer?.length) {
+            return res.status(400).json({ error: 'No se recibió ninguna imagen' });
+        }
+        const bot = await ownerBotManager.updateBotBanner(
+            record.id,
+            req.file.buffer,
+            req.file.mimetype || 'image/png'
+        );
+        return res.json({ bot: enrichAssignedBotPublic(bot) });
+    } catch (error) {
+        console.error('Error en /api/user/my-bots/:botId/banner:', error);
+        return ownerBotError(res, error, 'No se pudo actualizar el banner');
+    }
+});
+
 app.get('/api/admin/bots', requireOwner, (_req, res) => {
     try {
         res.json({ bots: ownerBotManager.listBotsPublic() });
@@ -3826,17 +3930,24 @@ app.delete('/api/admin/bots/:botId', requireOwner, async (req, res) => {
     }
 });
 
-app.post('/api/admin/bots/:botId/profile', requireOwner, async (req, res) => {
+function requireOwnerOrAssigneeBot(req, res, next) {
+    if (isOwnerUser(req.session?.user)) return next();
+    const record = requireAssigneeBotAccess(req, res, req.params.botId);
+    if (!record) return;
+    return next();
+}
+
+app.post('/api/admin/bots/:botId/profile', requireAuth, requireOwnerOrAssigneeBot, async (req, res) => {
     try {
         const bot = await ownerBotManager.updateBotProfile(String(req.params.botId || ''), req.body || {});
-        return res.json({ bot });
+        return res.json({ bot: enrichAssignedBotPublic(bot) });
     } catch (error) {
         console.error('Error actualizando perfil del bot:', error);
         return ownerBotError(res, error, 'No se pudo actualizar el perfil');
     }
 });
 
-app.post('/api/admin/bots/:botId/avatar', requireOwner, handleOwnerBotAvatarUpload, async (req, res) => {
+app.post('/api/admin/bots/:botId/avatar', requireAuth, requireOwnerOrAssigneeBot, handleOwnerBotAvatarUpload, async (req, res) => {
     try {
         if (!req.file?.buffer?.length) {
             return res.status(400).json({ error: 'No se recibió ninguna imagen' });
@@ -3846,14 +3957,14 @@ app.post('/api/admin/bots/:botId/avatar', requireOwner, handleOwnerBotAvatarUplo
             req.file.buffer,
             req.file.mimetype || 'image/png'
         );
-        return res.json({ bot });
+        return res.json({ bot: enrichAssignedBotPublic(bot) });
     } catch (error) {
         console.error('Error actualizando avatar del bot:', error);
         return ownerBotError(res, error, 'No se pudo actualizar el avatar');
     }
 });
 
-app.post('/api/admin/bots/:botId/banner', requireOwner, handleOwnerBotBannerUpload, async (req, res) => {
+app.post('/api/admin/bots/:botId/banner', requireAuth, requireOwnerOrAssigneeBot, handleOwnerBotBannerUpload, async (req, res) => {
     try {
         if (!req.file?.buffer?.length) {
             return res.status(400).json({ error: 'No se recibió ninguna imagen' });
@@ -3863,7 +3974,7 @@ app.post('/api/admin/bots/:botId/banner', requireOwner, handleOwnerBotBannerUplo
             req.file.buffer,
             req.file.mimetype || 'image/png'
         );
-        return res.json({ bot });
+        return res.json({ bot: enrichAssignedBotPublic(bot) });
     } catch (error) {
         console.error('Error actualizando banner del bot:', error);
         return ownerBotError(res, error, 'No se pudo actualizar el banner');
@@ -4860,6 +4971,241 @@ app.post('/api/guild/:guildId/giveaways/:giveawayId/reroll', requireAuth, async 
     } catch (error) {
         console.error('Error en reroll de sorteo:', error);
         res.status(500).json({ error: error.message || 'Error al reroll del sorteo' });
+    }
+});
+
+async function buildGiveawayWheelPayload(guildId, giveaway) {
+    const client = getBotClient();
+    const guild = client?.guilds?.cache?.get(guildId)
+        || (client ? await client.guilds.fetch(guildId).catch(() => null) : null);
+    const entryIds = Array.isArray(giveaway?.entries) ? giveaway.entries.map(String) : [];
+    const entries = [];
+    for (const userId of entryIds) {
+        let name = userId;
+        if (guild) {
+            const member = guild.members.cache.get(userId)
+                || await guild.members.fetch(userId).catch(() => null);
+            name = member?.displayName || member?.user?.username || userId;
+        }
+        entries.push({ id: userId, name });
+    }
+    return {
+        total: entries.length,
+        entries,
+        roster: entries,
+        winners: Array.isArray(giveaway?.winners) ? giveaway.winners.map(String) : [],
+        requirements: {
+            requiredRoleId: giveaway?.requiredRoleId || ''
+        }
+    };
+}
+
+app.get('/api/guild/:guildId/giveaways/:giveawayId/wheel', requireAuth, async (req, res) => {
+    try {
+        const { guildId, giveawayId } = req.params;
+        const userGuild = req.session.guilds?.find((g) => g.id === guildId);
+        if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
+        const giveaway = await eventsGiveawaysStore.getGiveaway(guildId, giveawayId);
+        if (!giveaway) return res.status(404).json({ error: 'Sorteo no encontrado' });
+        res.json(await buildGiveawayWheelPayload(guildId, giveaway));
+    } catch (error) {
+        console.error('Error obteniendo ruleta de sorteo:', error);
+        res.status(500).json({ error: error.message || 'Error al obtener ruleta' });
+    }
+});
+
+app.post('/api/guild/:guildId/giveaways/:giveawayId/wheel', requireAuth, async (req, res) => {
+    try {
+        const { guildId, giveawayId } = req.params;
+        const userGuild = req.session.guilds?.find((g) => g.id === guildId);
+        if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
+        const giveaway = await eventsGiveawaysStore.getGiveaway(guildId, giveawayId);
+        if (!giveaway) return res.status(404).json({ error: 'Sorteo no encontrado' });
+        if (getBotClient()) {
+            await giveawayService.refreshGiveawayMessage(getBotClient(), giveaway).catch(() => null);
+        }
+        res.json({ success: true, wheel: await buildGiveawayWheelPayload(guildId, giveaway) });
+    } catch (error) {
+        console.error('Error publicando ruleta de sorteo:', error);
+        res.status(500).json({ error: error.message || 'Error al publicar ruleta' });
+    }
+});
+
+app.delete('/api/guild/:guildId/giveaways/:giveawayId/entries/:userId', requireAuth, async (req, res) => {
+    try {
+        const { guildId, giveawayId, userId } = req.params;
+        const userGuild = req.session.guilds?.find((g) => g.id === guildId);
+        if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
+        const giveaway = await eventsGiveawaysStore.getGiveaway(guildId, giveawayId);
+        if (!giveaway) return res.status(404).json({ error: 'Sorteo no encontrado' });
+        const uid = String(userId || '').trim();
+        giveaway.entries = (giveaway.entries || []).filter((id) => String(id) !== uid);
+        await eventsGiveawaysStore.saveGiveaway(guildId, giveaway);
+        if (getBotClient()) {
+            await giveawayService.refreshGiveawayMessage(getBotClient(), giveaway).catch(() => null);
+        }
+        res.json({
+            success: true,
+            wheel: await buildGiveawayWheelPayload(guildId, giveaway)
+        });
+    } catch (error) {
+        console.error('Error eliminando participante de sorteo:', error);
+        res.status(500).json({ error: error.message || 'Error al eliminar participante' });
+    }
+});
+
+app.post('/api/guild/:guildId/giveaways/:giveawayId/announce', requireAuth, async (req, res) => {
+    try {
+        const { guildId, giveawayId } = req.params;
+        const userGuild = req.session.guilds?.find((g) => g.id === guildId);
+        if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
+        if (!getBotClient()) return res.status(503).json({ error: 'Bot no disponible' });
+        const giveaway = await giveawayService.endGiveaway(getBotClient(), guildId, giveawayId, {
+            reroll: req.body?.reroll === true,
+            hostId: req.session.user?.id || 'panel'
+        });
+        res.json({ success: true, giveaway });
+    } catch (error) {
+        console.error('Error anunciando sorteo:', error);
+        res.status(500).json({ error: error.message || 'Error al anunciar sorteo' });
+    }
+});
+
+app.post('/api/guild/:guildId/giveaways/:giveawayId/test-spin', requireAuth, async (req, res) => {
+    try {
+        const { guildId, giveawayId } = req.params;
+        const userGuild = req.session.guilds?.find((g) => g.id === guildId);
+        if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
+        const giveaway = await eventsGiveawaysStore.getGiveaway(guildId, giveawayId);
+        if (!giveaway) return res.status(404).json({ error: 'Sorteo no encontrado' });
+        const winners = giveawayService.pickWinners(
+            giveaway.entries || [],
+            giveaway.winnersCount || 1
+        );
+        const wheel = await buildGiveawayWheelPayload(guildId, { ...giveaway, winners });
+        res.json({ success: true, winners, wheel });
+    } catch (error) {
+        console.error('Error en test-spin de sorteo:', error);
+        res.status(500).json({ error: error.message || 'Error al simular ruleta' });
+    }
+});
+
+app.post('/api/guild/:guildId/giveaways/:giveawayId/expire-claim', requireAuth, async (req, res) => {
+    try {
+        const { guildId, giveawayId } = req.params;
+        const userGuild = req.session.guilds?.find((g) => g.id === guildId);
+        if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
+        const giveaway = await eventsGiveawaysStore.getGiveaway(guildId, giveawayId);
+        if (!giveaway) return res.status(404).json({ error: 'Sorteo no encontrado' });
+        giveaway.claimExpiredAt = new Date().toISOString();
+        giveaway.claimExpiredBy = req.session.user?.id || 'panel';
+        if (req.body?.force === true || giveaway.status === 'ended') {
+            giveaway.status = 'claim_expired';
+        }
+        await eventsGiveawaysStore.saveGiveaway(guildId, giveaway);
+        res.json({ success: true, giveaway });
+    } catch (error) {
+        console.error('Error expirando claim de sorteo:', error);
+        res.status(500).json({ error: error.message || 'Error al expirar claim' });
+    }
+});
+
+app.post('/api/guild/:guildId/giveaways/:giveawayId', requireAuth, async (req, res) => {
+    try {
+        const { guildId, giveawayId } = req.params;
+        const userGuild = req.session.guilds?.find((g) => g.id === guildId);
+        if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
+        const giveaway = await eventsGiveawaysStore.getGiveaway(guildId, giveawayId);
+        if (!giveaway) return res.status(404).json({ error: 'Sorteo no encontrado' });
+        const body = req.body || {};
+        if (body.title != null) giveaway.title = String(body.title).slice(0, 256);
+        if (body.prize != null) giveaway.prize = String(body.prize).slice(0, 500);
+        if (body.description != null) giveaway.description = String(body.description).slice(0, 2000);
+        if (body.requiredRoleId != null) giveaway.requiredRoleId = String(body.requiredRoleId || '').trim();
+        if (body.winnersCount != null) {
+            giveaway.winnersCount = Math.max(1, Math.min(20, Number.parseInt(body.winnersCount, 10) || 1));
+        }
+        if (body.imageUrl != null) giveaway.imageUrl = String(body.imageUrl || '').trim();
+        giveaway.updatedAt = new Date().toISOString();
+        await eventsGiveawaysStore.saveGiveaway(guildId, giveaway);
+        if (getBotClient()) {
+            await giveawayService.refreshGiveawayMessage(getBotClient(), giveaway).catch(() => null);
+        }
+        res.json({ success: true, giveaway });
+    } catch (error) {
+        console.error('Error actualizando sorteo:', error);
+        res.status(500).json({ error: error.message || 'Error al actualizar sorteo' });
+    }
+});
+
+app.delete('/api/guild/:guildId/giveaways/:giveawayId', requireAuth, async (req, res) => {
+    try {
+        const { guildId, giveawayId } = req.params;
+        const userGuild = req.session.guilds?.find((g) => g.id === guildId);
+        if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
+        const giveaway = await eventsGiveawaysStore.getGiveaway(guildId, giveawayId);
+        if (!giveaway) return res.status(404).json({ error: 'Sorteo no encontrado' });
+        giveaway.status = 'cancelled';
+        giveaway.cancelledAt = new Date().toISOString();
+        await eventsGiveawaysStore.saveGiveaway(guildId, giveaway);
+
+        if (!req.body?.keepMessage && getBotClient() && giveaway.channelId && giveaway.messageId) {
+            const channel = await getBotClient().channels.fetch(giveaway.channelId).catch(() => null);
+            const message = channel?.messages
+                ? await channel.messages.fetch(giveaway.messageId).catch(() => null)
+                : null;
+            if (message) await message.delete().catch(() => null);
+        }
+        res.json({ success: true, giveaway });
+    } catch (error) {
+        console.error('Error eliminando sorteo:', error);
+        res.status(500).json({ error: error.message || 'Error al eliminar sorteo' });
+    }
+});
+
+app.post('/api/guild/:guildId/giveaways/image', requireAuth, upload.single('imageFile'), async (req, res) => {
+    try {
+        const { guildId } = req.params;
+        const userGuild = req.session.guilds?.find((g) => g.id === guildId);
+        if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
+        const file = req.file;
+        if (!file?.buffer) return res.status(400).json({ error: 'No se recibió ninguna imagen' });
+        if (!String(file.mimetype || '').startsWith('image/')) {
+            return res.status(400).json({ error: 'El archivo debe ser una imagen' });
+        }
+        const uploadsDir = path.join(__dirname, 'uploads', 'giveaways');
+        fs.mkdirSync(uploadsDir, { recursive: true });
+        const extension = extFromMimeOrName(file.mimetype, file.originalname);
+        const fileName = `${guildId}_${Date.now()}_${sanitizeUploadName(path.parse(file.originalname || '').name)}${extension}`;
+        fs.writeFileSync(path.join(uploadsDir, fileName), file.buffer);
+        const mediaPath = `/uploads/giveaways/${fileName}`;
+        const panelUrl = `${req.protocol}://${req.get('host')}${mediaPath}?t=${Date.now()}`;
+        const publicUrl = buildPublicUploadUrl(req, mediaPath);
+        res.json({ success: true, url: panelUrl, path: mediaPath, publicUrl, imageUrl: mediaPath });
+    } catch (error) {
+        console.error('Error subiendo imagen de sorteo:', error);
+        res.status(500).json({ error: 'Error al subir imagen de sorteo' });
+    }
+});
+
+app.delete('/api/guild/:guildId/giveaways/image', requireAuth, async (req, res) => {
+    try {
+        const { guildId } = req.params;
+        const userGuild = req.session.guilds?.find((g) => g.id === guildId);
+        if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
+        const imageUrl = String(req.body?.imageUrl || '').trim();
+        if (!imageUrl) return res.status(400).json({ error: 'Falta imageUrl' });
+        const match = imageUrl.match(/\/uploads\/giveaways\/([^/?#]+)/i);
+        if (match) {
+            const filePath = path.join(__dirname, 'uploads', 'giveaways', match[1]);
+            if (fs.existsSync(filePath) && match[1].startsWith(`${guildId}_`)) {
+                fs.unlinkSync(filePath);
+            }
+        }
+        res.json({ success: true });
+    } catch (error) {
+        console.error('Error eliminando imagen de sorteo:', error);
+        res.status(500).json({ error: 'Error al eliminar imagen de sorteo' });
     }
 });
 
@@ -6113,6 +6459,139 @@ app.post('/api/guild/:guildId/anti-raid-config', requireAuth, requirePremium, as
     } catch (error) {
         console.error('Error guardando anti-raid config:', error);
         res.status(500).json({ error: 'Error al guardar configuración anti-raid' });
+    }
+});
+
+app.post('/api/guild/:guildId/anti-raid-lockdown', requireAuth, requirePremium, async (req, res) => {
+    try {
+        const { guildId } = req.params;
+        const userGuild = req.session.guilds?.find((g) => g.id === guildId);
+        if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
+        if (!getBotClient()) return res.status(503).json({ error: 'Bot no disponible' });
+
+        const enable = req.body?.enable !== false;
+        const guild = getBotClient().guilds.cache.get(guildId)
+            || await getBotClient().guilds.fetch(guildId).catch(() => null);
+        if (!guild) return res.status(404).json({ error: 'Servidor no encontrado' });
+
+        const everyone = guild.roles.everyone;
+        let changed = 0;
+        const channels = [...guild.channels.cache.values()].filter((ch) =>
+            ch && (ch.type === ChannelType.GuildText || ch.type === ChannelType.GuildAnnouncement)
+        );
+        for (const channel of channels.slice(0, 80)) {
+            try {
+                if (enable) {
+                    await channel.permissionOverwrites.edit(everyone, {
+                        SendMessages: false,
+                        AddReactions: false,
+                        CreatePublicThreads: false,
+                        CreatePrivateThreads: false
+                    }, { reason: 'EyedBot anti-raid lockdown' });
+                } else {
+                    await channel.permissionOverwrites.edit(everyone, {
+                        SendMessages: null,
+                        AddReactions: null,
+                        CreatePublicThreads: null,
+                        CreatePrivateThreads: null
+                    }, { reason: 'EyedBot anti-raid lockdown off' });
+                }
+                changed += 1;
+            } catch {
+                // sin permisos en ese canal
+            }
+        }
+
+        const current = await antiRaidStore.getAntiRaidConfig(guildId);
+        const config = {
+            ...(current || antiRaidStore.defaultConfig()),
+            lockdownActive: enable,
+            lockdownUpdatedAt: new Date().toISOString(),
+            lockdownUpdatedBy: req.session.user?.id || 'panel'
+        };
+        await antiRaidStore.setAntiRaidConfig(guildId, config);
+        res.json({ success: true, enable, channelsChanged: changed, config });
+    } catch (error) {
+        console.error('Error en anti-raid lockdown:', error);
+        res.status(500).json({ error: error.message || 'Error al aplicar lockdown' });
+    }
+});
+
+app.get('/api/guild/:guildId/anti-raid-check', requireAuth, requirePremium, async (req, res) => {
+    try {
+        const { guildId } = req.params;
+        const userGuild = req.session.guilds?.find((g) => g.id === guildId);
+        if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
+        if (!getBotClient()) return res.status(503).json({ error: 'Bot no disponible' });
+
+        const guild = getBotClient().guilds.cache.get(guildId)
+            || await getBotClient().guilds.fetch(guildId).catch(() => null);
+        if (!guild) return res.status(404).json({ error: 'Servidor no encontrado' });
+
+        const config = await antiRaidStore.getAntiRaidConfig(guildId);
+        const allow = new Set((config?.botAllowlistIds || []).map(String));
+        await guild.members.fetch().catch(() => null);
+        const bots = [...guild.members.cache.values()]
+            .filter((m) => m.user?.bot)
+            .map((m) => ({
+                id: m.id,
+                tag: m.user?.tag || m.user?.username || m.id,
+                allowlisted: allow.has(m.id),
+                joinedAt: m.joinedAt?.toISOString?.() || null
+            }));
+        const suspicious = bots.filter((b) => !b.allowlisted && b.id !== getBotClient().user?.id);
+        res.json({
+            success: true,
+            totalBots: bots.length,
+            suspiciousBots: suspicious,
+            lockdownActive: config?.lockdownActive === true,
+            configEnabled: config?.enabled === true
+        });
+    } catch (error) {
+        console.error('Error en anti-raid check:', error);
+        res.status(500).json({ error: error.message || 'Error al revisar bots' });
+    }
+});
+
+app.get('/api/guild/:guildId/anti-raid-scan', requireAuth, requirePremium, async (req, res) => {
+    try {
+        const { guildId } = req.params;
+        const userGuild = req.session.guilds?.find((g) => g.id === guildId);
+        if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
+        if (!getBotClient()) return res.status(503).json({ error: 'Bot no disponible' });
+
+        const guild = getBotClient().guilds.cache.get(guildId)
+            || await getBotClient().guilds.fetch(guildId).catch(() => null);
+        if (!guild) return res.status(404).json({ error: 'Servidor no encontrado' });
+
+        const config = await antiRaidStore.getAntiRaidConfig(guildId);
+        const ageDays = Math.max(0, Number.parseInt(config?.accountAgeDays || 3, 10) || 3);
+        const windowMs = 60 * 60 * 1000;
+        const now = Date.now();
+        await guild.members.fetch().catch(() => null);
+        const recent = [...guild.members.cache.values()]
+            .filter((m) => !m.user?.bot && m.joinedTimestamp && (now - m.joinedTimestamp) <= windowMs)
+            .map((m) => {
+                const created = m.user?.createdTimestamp || 0;
+                const accountAgeDays = created ? (now - created) / 86400000 : 999;
+                return {
+                    id: m.id,
+                    tag: m.user?.tag || m.user?.username || m.id,
+                    joinedAt: m.joinedAt?.toISOString?.() || null,
+                    accountAgeDays: Math.round(accountAgeDays * 10) / 10,
+                    youngAccount: accountAgeDays < ageDays
+                };
+            });
+        res.json({
+            success: true,
+            windowMinutes: 60,
+            recentJoins: recent.length,
+            youngAccounts: recent.filter((r) => r.youngAccount),
+            members: recent
+        });
+    } catch (error) {
+        console.error('Error en anti-raid scan:', error);
+        res.status(500).json({ error: error.message || 'Error al escanear uniones' });
     }
 });
 
@@ -7585,6 +8064,62 @@ app.post('/api/guild/:guildId/leveling-config', requireAuth, async (req, res) =>
     } catch (error) {
         console.error('Error guardando leveling config:', error);
         res.status(500).json({ error: 'Error al guardar configuración de niveles' });
+    }
+});
+
+app.post('/api/guild/:guildId/leveling-boost', requireAuth, async (req, res) => {
+    try {
+        const { guildId } = req.params;
+        const userGuild = req.session.guilds?.find((g) => g.id === guildId);
+        if (!userGuild) return res.status(403).json({ error: 'No tienes acceso a este servidor' });
+
+        const action = String(req.body?.action || 'start').trim().toLowerCase();
+        const current = (await levelingStore.getLevelingConfig(guildId)) || levelingStore.defaultConfig();
+        let config = { ...current };
+
+        if (action === 'stop') {
+            config.boostMultiplier = null;
+            config.boostEndsAt = null;
+            config.boostStartedAt = null;
+            config.boostChannelId = '';
+            config.boostMessage = '';
+            config.updatedAt = new Date().toISOString();
+            config.updatedBy = req.session.user?.id || 'panel';
+            await levelingStore.setLevelingConfig(guildId, config);
+            return res.json({ success: true, action: 'stop', config });
+        }
+
+        const multiplier = Math.max(1, Math.min(10, Number(req.body?.multiplier) || 2));
+        const durationHours = Math.max(0.25, Math.min(168, Number(req.body?.durationHours) || 1));
+        const endsAt = new Date(Date.now() + durationHours * 3600_000).toISOString();
+        config.boostMultiplier = multiplier;
+        config.boostEndsAt = endsAt;
+        config.boostStartedAt = new Date().toISOString();
+        config.boostChannelId = String(req.body?.channelId || '').trim();
+        config.boostMessage = String(req.body?.message || '').slice(0, 500);
+        config.updatedAt = new Date().toISOString();
+        config.updatedBy = req.session.user?.id || 'panel';
+        await levelingStore.setLevelingConfig(guildId, config);
+
+        const channelId = config.boostChannelId;
+        if (channelId && getBotClient()) {
+            const channel = await getBotClient().channels.fetch(channelId).catch(() => null);
+            if (channel?.isTextBased?.()) {
+                const text = config.boostMessage
+                    || `⚡ Boost de XP ×${multiplier} activo durante ${durationHours} h.`;
+                await channel.send({ content: text }).catch(() => null);
+            }
+        }
+
+        return res.json({
+            success: true,
+            action: 'start',
+            boost: { multiplier, endsAt, durationHours },
+            config
+        });
+    } catch (error) {
+        console.error('Error en leveling-boost:', error);
+        res.status(500).json({ error: error.message || 'Error al gestionar boost de XP' });
     }
 });
 

@@ -38,6 +38,15 @@ function getVoiceSessionKey(guildId, userId) {
     return `${guildId}:${userId}`;
 }
 
+function resolveEffectiveXpMultiplier(cfg) {
+    const endsAt = Date.parse(cfg?.boostEndsAt || '');
+    if (Number.isFinite(endsAt) && endsAt > Date.now()) {
+        const boost = Number(cfg?.boostMultiplier);
+        if (Number.isFinite(boost) && boost > 0) return boost;
+    }
+    return cfg?.xpMultiplier;
+}
+
 function canTrackVoiceChannel(channel) {
     return channel && (channel.type === ChannelType.GuildVoice || channel.type === ChannelType.GuildStageVoice);
 }
@@ -251,7 +260,7 @@ async function handleMessageCreate(message) {
     messageCooldownMap.set(cooldownKey, now);
 
     const rawXpGain = randInt(cfg.messageXpMin ?? 10, cfg.messageXpMax ?? 16);
-    const xpGain = scaleXpByMultiplier(rawXpGain, cfg.xpMultiplier);
+    const xpGain = scaleXpByMultiplier(rawXpGain, resolveEffectiveXpMultiplier(cfg));
     const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
     if (!member) return;
 
@@ -344,7 +353,7 @@ async function runVoiceXpCycle(client) {
 
             const voiceXpPerMinute = scaleXpByMultiplier(
                 Math.max(1, Math.min(100, Number.parseInt(cfg.voiceXpPerMinute || 6, 10) || 6)),
-                cfg.xpMultiplier
+                resolveEffectiveXpMultiplier(cfg)
             );
             const requirePeers = cfg.voiceRequirePeers !== false;
 
