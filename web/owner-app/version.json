@@ -1,16 +1,16 @@
 {
   "name": "EyedOwner",
-  "version": "2.0.1",
-  "build": 11,
+  "version": "2.0.3",
+  "build": 13,
   "channel": "stable",
-  "releasedAt": "2026-12-18T00:12:43-03:00",
-  "notes": "App Android nativa (Kotlin/Compose). UI propia, API directa, audio en segundo plano. No es un wrapper web.",
-  "minApkBuild": 10,
+  "releasedAt": "2026-12-18T00:18:04-03:00",
+  "notes": "Fix login Discord: cookie tulabot.session, no cerrar WebView en /callback.",
+  "minApkBuild": 12,
   "forceReload": true,
   "apk": {
     "packageId": "me.eyedcomun.eyedowner",
-    "versionName": "2.0.1",
-    "versionCode": 11,
+    "versionName": "2.0.2",
+    "versionCode": 12,
     "url": "/owner-app/eyedbot-owner.apk"
   }
 }

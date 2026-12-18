@@ -74,7 +74,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onLoginFinished() {
         session.captureCookiesFromWebView(session.apiBase)
-        viewModelScope.launch { refreshMe() }
+        session.captureCookiesFromWebView("${session.apiBase}/owner-app/")
+        viewModelScope.launch {
+            if (!session.hasSessionCookie()) {
+                _state.update {
+                    it.copy(
+                        booting = false,
+                        loggedIn = false,
+                        message = "No se recibió la sesión. Vuelve a intentar Entrar con Discord."
+                    )
+                }
+                return@launch
+            }
+            refreshMe()
+        }
     }
 
     fun logout() {
