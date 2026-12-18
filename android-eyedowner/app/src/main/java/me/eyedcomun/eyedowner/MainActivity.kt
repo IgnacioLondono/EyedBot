@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,16 +35,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -76,11 +81,16 @@ import me.eyedcomun.eyedowner.ui.AppViewModel
 import me.eyedcomun.eyedowner.ui.EyedAccent
 import me.eyedcomun.eyedowner.ui.EyedAccent2
 import me.eyedcomun.eyedowner.ui.EyedBg
+import me.eyedcomun.eyedowner.ui.EyedBg2
 import me.eyedcomun.eyedowner.ui.EyedDanger
+import me.eyedcomun.eyedowner.ui.EyedLine
 import me.eyedcomun.eyedowner.ui.EyedMuted
 import me.eyedcomun.eyedowner.ui.EyedOk
 import me.eyedcomun.eyedowner.ui.EyedOwnerTheme
 import me.eyedcomun.eyedowner.ui.EyedSurface
+import me.eyedcomun.eyedowner.ui.EyedSurface2
+import me.eyedcomun.eyedowner.ui.EyedText
+import me.eyedcomun.eyedowner.ui.EyedWarn
 import me.eyedcomun.eyedowner.ui.UiState
 
 class MainActivity : ComponentActivity() {
@@ -94,9 +104,7 @@ class MainActivity : ComponentActivity() {
                 val state by vm.state.collectAsState()
                 val loginLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.StartActivityForResult()
-                ) {
-                    vm.onLoginFinished()
-                }
+                ) { vm.onLoginFinished() }
                 val notifPermission = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission()
                 ) { }
@@ -106,7 +114,6 @@ class MainActivity : ComponentActivity() {
                         notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
                 }
-
                 LaunchedEffect(state.message) {
                     if (state.message.isNotBlank()) {
                         Toast.makeText(this@MainActivity, state.message, Toast.LENGTH_SHORT).show()
@@ -132,7 +139,9 @@ class MainActivity : ComponentActivity() {
                     onRefreshGuilds = vm::loadGuildControls,
                     onPatchGuild = vm::patchGuild,
                     onRefreshLogs = vm::loadLogs,
-                    onSaveApi = vm::setApiBase
+                    onSaveApi = vm::setApiBase,
+                    onCheckUpdate = { vm.checkUpdates(silent = false) },
+                    onInstallUpdate = vm::installUpdate
                 )
             }
         }
@@ -160,7 +169,9 @@ private fun AppRoot(
     onRefreshGuilds: () -> Unit,
     onPatchGuild: (String, String, Boolean) -> Unit,
     onRefreshLogs: () -> Unit,
-    onSaveApi: (String) -> Unit
+    onSaveApi: (String) -> Unit,
+    onCheckUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit
 ) {
     var tab by remember { mutableStateOf(Tab.Audio) }
     var morePage by remember { mutableStateOf("menu") }
@@ -168,9 +179,7 @@ private fun AppRoot(
     Box(
         Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(listOf(Color(0xFF1A1030), EyedBg))
-            )
+            .background(Brush.verticalGradient(listOf(EyedBg2, EyedBg)))
     ) {
         when {
             state.booting -> {
@@ -178,13 +187,12 @@ private fun AppRoot(
                     CircularProgressIndicator(color = EyedAccent)
                 }
             }
-
             !state.loggedIn -> LoginScreen(state, onLogin)
             else -> {
                 Scaffold(
                     containerColor = Color.Transparent,
                     bottomBar = {
-                        GlassDock(tab) {
+                        BottomDock(tab) {
                             tab = it
                             if (it == Tab.More) morePage = "menu"
                             when (it) {
@@ -201,10 +209,14 @@ private fun AppRoot(
                             .fillMaxSize()
                             .padding(padding)
                             .statusBarsPadding()
-                            .padding(horizontal = 14.dp)
+                            .padding(horizontal = 16.dp)
                     ) {
-                        Header(state)
-                        Spacer(Modifier.height(10.dp))
+                        TopBar(state)
+                        if (state.update?.available == true) {
+                            Spacer(Modifier.height(10.dp))
+                            UpdateBanner(state, onInstallUpdate)
+                        }
+                        Spacer(Modifier.height(12.dp))
                         when (tab) {
                             Tab.Audio -> AudioScreen(state, onSelectGuild, onSelectChannel, onConsent, onStart, onStop, onDeaf)
                             Tab.Home -> HomeScreen(state, onRefreshOverview)
@@ -218,7 +230,9 @@ private fun AppRoot(
                                 onRefreshGuilds = onRefreshGuilds,
                                 onPatchGuild = onPatchGuild,
                                 onRefreshLogs = onRefreshLogs,
-                                onSaveApi = onSaveApi
+                                onSaveApi = onSaveApi,
+                                onCheckUpdate = onCheckUpdate,
+                                onInstallUpdate = onInstallUpdate
                             )
                         }
                     }
@@ -229,13 +243,13 @@ private fun AppRoot(
 }
 
 @Composable
-private fun Header(state: UiState) {
+private fun TopBar(state: UiState) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) {
-            Text("EyedOwner", fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Color.White)
+            Text("EyedOwner", style = androidx.compose.material3.MaterialTheme.typography.headlineMedium)
             Text(
-                if (state.listening) "Audio activo en segundo plano"
-                else state.displayName.ifBlank { "Panel propietario nativo" },
+                if (state.listening) "Audio activo · segundo plano"
+                else "v${state.localVersion} · ${state.displayName}",
                 color = if (state.listening) EyedOk else EyedMuted,
                 fontSize = 12.sp
             )
@@ -245,10 +259,45 @@ private fun Header(state: UiState) {
                 model = state.avatarUrl,
                 contentDescription = null,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(42.dp)
                     .clip(CircleShape)
-                    .border(1.5.dp, EyedAccent.copy(0.55f), CircleShape)
+                    .border(1.5.dp, EyedAccent.copy(0.5f), CircleShape)
             )
+        }
+    }
+}
+
+@Composable
+private fun UpdateBanner(state: UiState, onInstall: () -> Unit) {
+    SurfaceCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.SystemUpdate, null, tint = EyedWarn, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Actualización ${state.update?.versionName}", color = EyedText, fontWeight = FontWeight.SemiBold)
+                Text(state.update?.notes ?: "", color = EyedMuted, fontSize = 12.sp, maxLines = 2)
+                if (state.updateDownloading) {
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = { state.updateProgress / 100f },
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                        color = EyedAccent,
+                        trackColor = Color.White.copy(0.08f)
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = onInstall,
+                enabled = !state.updateDownloading,
+                colors = ButtonDefaults.buttonColors(containerColor = EyedAccent, contentColor = Color(0xFF04201A)),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Icon(Icons.Default.Download, null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (state.updateDownloading) "${state.updateProgress}%" else "Instalar")
+            }
         }
     }
 }
@@ -263,40 +312,40 @@ private fun LoginScreen(state: UiState, onLogin: () -> Unit) {
             .padding(24.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        GlassCard {
-            Text("EyedOwner", fontWeight = FontWeight.Bold, fontSize = 28.sp, color = Color.White)
-            Spacer(Modifier.height(8.dp))
+        SurfaceCard {
+            Text("EyedOwner", fontWeight = FontWeight.Bold, fontSize = 32.sp, color = EyedText)
+            Spacer(Modifier.height(6.dp))
             Text(
-                "App Android independiente. Se conecta a la API de EyedBot; no abre el panel web como interfaz.",
+                "Panel propietario nativo. API directa, audio en vivo y actualizaciones desde la app.",
                 color = EyedMuted
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
             if (state.message.isNotBlank()) {
                 Text(state.message, color = EyedDanger)
                 Spacer(Modifier.height(12.dp))
             }
             Button(
                 onClick = onLogin,
-                colors = ButtonDefaults.buttonColors(containerColor = EyedAccent),
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier.fillMaxWidth()
+                colors = ButtonDefaults.buttonColors(containerColor = EyedAccent, contentColor = Color(0xFF04201A)),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp)
             ) {
-                Text("Entrar con Discord")
+                Text("Entrar con Discord", fontWeight = FontWeight.SemiBold)
             }
         }
     }
 }
 
 @Composable
-private fun GlassDock(tab: Tab, onSelect: (Tab) -> Unit) {
+private fun BottomDock(tab: Tab, onSelect: (Tab) -> Unit) {
     NavigationBar(
-        containerColor = Color(0xE01E1E26),
+        containerColor = EyedSurface.copy(alpha = 0.94f),
         tonalElevation = 0.dp,
         modifier = Modifier
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
             .navigationBarsPadding()
-            .clip(RoundedCornerShape(28.dp))
-            .border(1.dp, Color.White.copy(0.14f), RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(26.dp))
+            .border(1.dp, EyedLine, RoundedCornerShape(26.dp))
     ) {
         val items = listOf(
             Tab.Audio to Icons.Default.Mic,
@@ -323,11 +372,11 @@ private fun GlassDock(tab: Tab, onSelect: (Tab) -> Unit) {
                     )
                 },
                 colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = EyedAccent2,
-                    selectedTextColor = Color.White,
+                    selectedIconColor = EyedAccent,
+                    selectedTextColor = EyedText,
                     unselectedIconColor = EyedMuted,
                     unselectedTextColor = EyedMuted,
-                    indicatorColor = Color.White.copy(0.1f)
+                    indicatorColor = EyedAccent.copy(0.14f)
                 )
             )
         }
@@ -335,13 +384,13 @@ private fun GlassDock(tab: Tab, onSelect: (Tab) -> Unit) {
 }
 
 @Composable
-private fun GlassCard(content: @Composable () -> Unit) {
+private fun SurfaceCard(content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(EyedSurface.copy(alpha = 0.88f))
-            .border(1.dp, Color.White.copy(0.12f), RoundedCornerShape(22.dp))
+            .background(EyedSurface.copy(alpha = 0.92f))
+            .border(1.dp, EyedLine, RoundedCornerShape(22.dp))
             .padding(16.dp)
     ) { content() }
 }
@@ -358,8 +407,12 @@ private fun AudioScreen(
 ) {
     val selectedGuild = state.guilds.firstOrNull { it.id == state.selectedGuildId }
     val selectedChannel = state.channels.firstOrNull { it.id == state.selectedChannelId }
+    val liveColor by animateColorAsState(
+        if (state.listening) EyedOk else EyedAccent,
+        label = "live"
+    )
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 28.dp)) {
         item {
             Box(
                 Modifier
@@ -368,76 +421,68 @@ private fun AudioScreen(
                     .background(
                         Brush.linearGradient(
                             listOf(
-                                if (state.listening) Color(0xFF123528) else Color(0xFF24183A),
-                                EyedSurface.copy(0.95f)
+                                if (state.listening) Color(0xFF10261C) else EyedSurface2,
+                                EyedSurface
                             )
                         )
                     )
-                    .border(1.dp, Color.White.copy(0.12f), RoundedCornerShape(28.dp))
+                    .border(1.dp, liveColor.copy(0.35f), RoundedCornerShape(28.dp))
                     .padding(20.dp)
             ) {
                 Column {
                     Text(
-                        if (state.listening) "EN VIVO" else "MONITOR DE VOZ",
-                        color = if (state.listening) EyedOk else EyedAccent2,
+                        if (state.listening) "EN VIVO" else "MONITOR",
+                        color = liveColor,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        selectedChannel?.name ?: "Elige un canal",
-                        color = Color.White,
+                        selectedChannel?.name ?: "Sin canal",
+                        color = EyedText,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 26.sp
+                        fontSize = 28.sp
                     )
                     Text(
-                        selectedGuild?.name ?: "Selecciona un servidor abajo",
+                        selectedGuild?.name ?: "Elige servidor y canal",
                         color = EyedMuted,
                         fontSize = 14.sp
                     )
                     Spacer(Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        repeat(7) { idx ->
-                            val h = if (state.listening) (10 + ((idx * 17) % 28)).dp else 8.dp
-                            Box(
-                                Modifier
-                                    .width(8.dp)
-                                    .height(h)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(
-                                        if (state.listening) EyedOk.copy(0.35f + idx * 0.08f)
-                                        else Color.White.copy(0.12f)
-                                    )
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            if (state.listening) "Sigue sonando en segundo plano" else "Listo para escuchar",
-                            color = EyedMuted,
-                            fontSize = 12.sp
-                        )
-                    }
+                    LevelBars(active = state.listening)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (state.listening) "Sigue escuchando si minimizas la app"
+                        else "Audio mezclado 48 kHz · sin distorsión",
+                        color = EyedMuted,
+                        fontSize = 12.sp
+                    )
                     Spacer(Modifier.height(18.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
                             onClick = if (state.listening) onStop else onStart,
                             enabled = state.listening || (state.consented && state.selectedChannelId.isNotBlank()),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (state.listening) EyedDanger else EyedOk
+                                containerColor = if (state.listening) EyedDanger else EyedAccent,
+                                contentColor = if (state.listening) Color.White else Color(0xFF04201A)
                             ),
-                            shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier.weight(1f).height(52.dp)
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(1f).height(54.dp)
                         ) {
-                            Text(if (state.listening) "Detener" else "Escuchar ahora", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (state.listening) "Detener" else "Escuchar",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 16.sp
+                            )
                         }
                         Button(
                             onClick = onDeaf,
                             enabled = state.listening,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(0.08f)),
-                            shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier.height(52.dp)
+                            colors = ButtonDefaults.buttonColors(containerColor = EyedSurface2),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.height(54.dp)
                         ) {
-                            Text(if (state.selfDeaf) "Oír bot" else "Mute bot", color = Color.White)
+                            Text(if (state.selfDeaf) "Oír bot" else "Mute bot", color = EyedText)
                         }
                     }
                 }
@@ -445,11 +490,11 @@ private fun AudioScreen(
         }
 
         item {
-            GlassCard {
+            SurfaceCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = state.consented, onCheckedChange = onConsent)
                     Text(
-                        "Confirmo que todos en el canal aceptan el monitor de audio.",
+                        "Confirmo el consentimiento de todos en el canal.",
                         color = EyedMuted,
                         fontSize = 13.sp
                     )
@@ -457,13 +502,11 @@ private fun AudioScreen(
             }
         }
 
-        item {
-            Text("Servidor", color = EyedMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        }
+        item { SectionLabel("Servidor") }
         items(state.guilds, key = { it.id }) { guild ->
             SelectRow(
                 title = guild.name,
-                subtitle = if (state.selectedGuildId == guild.id) "Seleccionado" else "Toca para abrir canales",
+                subtitle = if (state.selectedGuildId == guild.id) "Seleccionado" else "Abrir canales",
                 selected = state.selectedGuildId == guild.id,
                 image = guild.iconUrl,
                 onClick = { onSelectGuild(guild.id) }
@@ -471,17 +514,15 @@ private fun AudioScreen(
         }
 
         if (state.selectedGuildId.isNotBlank()) {
-            item {
-                Text("Canal de voz", color = EyedMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            }
+            item { SectionLabel("Canal de voz") }
             items(state.channels, key = { it.id }) { channel: ChannelItem ->
                 val tags = buildList {
                     if (channel.memberCount > 0) add("${channel.memberCount} conectados")
-                    if (channel.botConnected) add("bot dentro")
+                    if (channel.botConnected) add("bot")
                     if (channel.ttsSession) add("TTS")
-                }.joinToString(" · ").ifBlank { "sin gente" }
+                }.joinToString(" · ").ifBlank { "vacío" }
                 SelectRow(
-                    title = "# ${channel.name}",
+                    title = channel.name,
                     subtitle = tags,
                     selected = state.selectedChannelId == channel.id,
                     onClick = { onSelectChannel(channel.id) }
@@ -489,13 +530,34 @@ private fun AudioScreen(
             }
             if (state.channels.isEmpty()) {
                 item {
-                    GlassCard {
-                        Text("No hay canales de voz visibles en este servidor.", color = EyedMuted)
-                    }
+                    SurfaceCard { Text("No hay canales de voz visibles.", color = EyedMuted) }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun LevelBars(active: Boolean) {
+    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {
+        val heights = listOf(10, 18, 28, 16, 24, 12, 22)
+        heights.forEachIndexed { idx, base ->
+            val target = if (active) (base + ((idx * 9) % 14)).toFloat() else 8f
+            val h by animateFloatAsState(target, label = "bar$idx")
+            Box(
+                Modifier
+                    .width(7.dp)
+                    .height(h.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(if (active) EyedOk.copy(0.35f + idx * 0.07f) else Color.White.copy(0.1f))
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(text, color = EyedMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
 }
 
 @Composable
@@ -510,8 +572,8 @@ private fun SelectRow(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(if (selected) EyedAccent.copy(0.18f) else EyedSurface.copy(0.7f))
-            .border(1.dp, if (selected) EyedAccent.copy(0.5f) else Color.White.copy(0.08f), RoundedCornerShape(18.dp))
+            .background(if (selected) EyedAccent.copy(0.12f) else EyedSurface.copy(0.75f))
+            .border(1.dp, if (selected) EyedAccent.copy(0.45f) else EyedLine, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -521,7 +583,7 @@ private fun SelectRow(
             Spacer(Modifier.width(10.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.Medium)
+            Text(title, color = EyedText, fontWeight = FontWeight.Medium)
             Text(subtitle, color = EyedMuted, fontSize = 12.sp)
         }
     }
@@ -532,9 +594,9 @@ private fun HomeScreen(state: UiState, onRefresh: () -> Unit) {
     val stats = state.stats
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            GlassCard {
+            SurfaceCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Resumen", fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Text("Resumen", fontWeight = FontWeight.SemiBold, color = EyedText)
                     TextButton(onClick = onRefresh) { Text("Actualizar", color = EyedAccent2) }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -564,11 +626,11 @@ private fun StatGrid(vararg pairs: Pair<String, String>) {
                         Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(Color.White.copy(0.04f))
+                            .background(EyedSurface2)
                             .padding(12.dp)
                     ) {
                         Text(label, color = EyedMuted, fontSize = 11.sp)
-                        Text(value, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text(value, color = EyedText, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     }
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -581,25 +643,21 @@ private fun StatGrid(vararg pairs: Pair<String, String>) {
 private fun PeopleScreen(state: UiState, onRefresh: () -> Unit, onBilling: (String, String) -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
-            GlassCard {
+            SurfaceCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Usuarios", fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Text("Usuarios", fontWeight = FontWeight.SemiBold, color = EyedText)
                     TextButton(onClick = onRefresh) { Text("Actualizar", color = EyedAccent2) }
                 }
                 Text(state.registrySummary.ifBlank { "—" }, color = EyedMuted, fontSize = 12.sp)
             }
         }
         items(state.users.take(40), key = { it.userId }) { user: RegistryUser ->
-            GlassCard {
+            SurfaceCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AsyncImage(
-                        model = user.avatarUrl,
-                        contentDescription = null,
-                        modifier = Modifier.size(42.dp).clip(CircleShape)
-                    )
+                    AsyncImage(model = user.avatarUrl, contentDescription = null, modifier = Modifier.size(42.dp).clip(CircleShape))
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(user.globalName.ifBlank { user.username }, color = Color.White, fontWeight = FontWeight.Medium)
+                        Text(user.globalName.ifBlank { user.username }, color = EyedText, fontWeight = FontWeight.Medium)
                         Text("${user.loginCount} accesos · ${user.managedGuildCount} guilds", color = EyedMuted, fontSize = 12.sp)
                     }
                     Text(if (user.billing.active) "Plus+" else user.billing.status, color = if (user.billing.active) EyedOk else EyedMuted, fontSize = 12.sp)
@@ -619,20 +677,20 @@ private fun PeopleScreen(state: UiState, onRefresh: () -> Unit, onBilling: (Stri
 private fun BotsScreen(state: UiState, onRefresh: () -> Unit, onToggle: (BotItem) -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            GlassCard {
+            SurfaceCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Bots auxiliares", fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Text("Bots auxiliares", fontWeight = FontWeight.SemiBold, color = EyedText)
                     TextButton(onClick = onRefresh) { Text("Actualizar", color = EyedAccent2) }
                 }
             }
         }
         items(state.bots, key = { it.id }) { bot ->
-            GlassCard {
+            SurfaceCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AsyncImage(model = bot.avatarUrl, contentDescription = null, modifier = Modifier.size(42.dp).clip(CircleShape))
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(bot.label ?: bot.username ?: bot.id, color = Color.White, fontWeight = FontWeight.Medium)
+                        Text(bot.label ?: bot.username ?: bot.id, color = EyedText, fontWeight = FontWeight.Medium)
                         Text(bot.username ?: bot.id, color = EyedMuted, fontSize = 12.sp)
                     }
                     Switch(checked = bot.panelEnabled, onCheckedChange = { onToggle(bot) })
@@ -652,7 +710,9 @@ private fun MoreScreen(
     onRefreshGuilds: () -> Unit,
     onPatchGuild: (String, String, Boolean) -> Unit,
     onRefreshLogs: () -> Unit,
-    onSaveApi: (String) -> Unit
+    onSaveApi: (String) -> Unit,
+    onCheckUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit
 ) {
     when (page) {
         "guilds" -> {
@@ -663,18 +723,18 @@ private fun MoreScreen(
             LaunchedEffect(Unit) { onRefreshLogs() }
             LogsScreen(state, onBack, onRefreshLogs)
         }
-        "settings" -> SettingsScreen(state, onBack, onLogout, onSaveApi)
+        "settings" -> SettingsScreen(state, onBack, onLogout, onSaveApi, onCheckUpdate, onInstallUpdate)
         else -> {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
-                    GlassCard {
-                        Text("Más herramientas", fontWeight = FontWeight.SemiBold, color = Color.White)
+                    SurfaceCard {
+                        Text("Más", fontWeight = FontWeight.SemiBold, color = EyedText)
                         Spacer(Modifier.height(10.dp))
                         MoreTile("Servidores", "Control del bot principal") { onOpen("guilds") }
                         Spacer(Modifier.height(8.dp))
                         MoreTile("Logs", "Eventos del bot") { onOpen("logs") }
                         Spacer(Modifier.height(8.dp))
-                        MoreTile("Ajustes", "API y cuenta") { onOpen("settings") }
+                        MoreTile("Ajustes y actualizaciones", "API, versión e instalar APK") { onOpen("settings") }
                     }
                 }
             }
@@ -688,11 +748,11 @@ private fun MoreTile(title: String, subtitle: String, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(0.05f))
+            .background(EyedSurface2)
             .clickable(onClick = onClick)
             .padding(14.dp)
     ) {
-        Text(title, color = Color.White, fontWeight = FontWeight.Medium)
+        Text(title, color = EyedText, fontWeight = FontWeight.Medium)
         Text(subtitle, color = EyedMuted, fontSize = 12.sp)
     }
 }
@@ -706,21 +766,21 @@ private fun GuildControlScreen(
 ) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            GlassCard {
+            SurfaceCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = onBack) { Text("← Volver", color = EyedAccent2) }
                     TextButton(onClick = onRefresh) { Text("Actualizar", color = EyedAccent2) }
                 }
-                Text("Control de servidores", fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text("Control de servidores", fontWeight = FontWeight.SemiBold, color = EyedText)
             }
         }
         items(state.guildControls.take(80), key = { it.guildId }) { g: GuildControlItem ->
-            GlassCard {
+            SurfaceCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AsyncImage(model = g.iconUrl, contentDescription = null, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)))
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        Text(g.name, color = Color.White, fontWeight = FontWeight.Medium)
+                        Text(g.name, color = EyedText, fontWeight = FontWeight.Medium)
                         Text(g.guildId, color = EyedMuted, fontSize = 11.sp)
                     }
                 }
@@ -736,7 +796,7 @@ private fun GuildControlScreen(
 @Composable
 private fun ToggleLine(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = Color.White)
+        Text(label, color = EyedText)
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }
@@ -745,12 +805,12 @@ private fun ToggleLine(label: String, checked: Boolean, onChange: (Boolean) -> U
 private fun LogsScreen(state: UiState, onBack: () -> Unit, onRefresh: () -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
-            GlassCard {
+            SurfaceCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = onBack) { Text("← Volver", color = EyedAccent2) }
                     TextButton(onClick = onRefresh) { Text("Actualizar", color = EyedAccent2) }
                 }
-                Text("Logs", fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text("Logs", fontWeight = FontWeight.SemiBold, color = EyedText)
             }
         }
         items(state.logs) { log ->
@@ -758,7 +818,7 @@ private fun LogsScreen(state: UiState, onBack: () -> Unit, onRefresh: () -> Unit
                 "[${log.level}] ${log.message}",
                 color = when (log.level) {
                     "error" -> EyedDanger
-                    "warn" -> Color(0xFFFFD60A)
+                    "warn" -> EyedWarn
                     else -> EyedMuted
                 },
                 fontSize = 12.sp,
@@ -769,26 +829,86 @@ private fun LogsScreen(state: UiState, onBack: () -> Unit, onRefresh: () -> Unit
 }
 
 @Composable
-private fun SettingsScreen(state: UiState, onBack: () -> Unit, onLogout: () -> Unit, onSaveApi: (String) -> Unit) {
+private fun SettingsScreen(
+    state: UiState,
+    onBack: () -> Unit,
+    onLogout: () -> Unit,
+    onSaveApi: (String) -> Unit,
+    onCheckUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit
+) {
     var api by remember(state.apiBase) { mutableStateOf(state.apiBase) }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        GlassCard {
-            TextButton(onClick = onBack) { Text("← Volver", color = EyedAccent2) }
-            Text("Ajustes", fontWeight = FontWeight.SemiBold, color = Color.White)
-            Spacer(Modifier.height(8.dp))
-            Text("URL API EyedBot", color = EyedMuted, fontSize = 12.sp)
-            OutlinedTextField(value = api, onValueChange = { api = it }, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = { onSaveApi(api) }, colors = ButtonDefaults.buttonColors(containerColor = EyedAccent), shape = RoundedCornerShape(999.dp)) {
-                Text("Guardar API")
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
+        item {
+            SurfaceCard {
+                TextButton(onClick = onBack) { Text("← Volver", color = EyedAccent2) }
+                Text("Actualizaciones", fontWeight = FontWeight.SemiBold, color = EyedText)
+                Spacer(Modifier.height(6.dp))
+                Text("Versión instalada: ${state.localVersion} (${state.localVersionCode})", color = EyedMuted, fontSize = 12.sp)
+                if (state.update != null) {
+                    Text(
+                        "Servidor: ${state.update.versionName} (${state.update.versionCode})",
+                        color = EyedMuted,
+                        fontSize = 12.sp
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                if (state.updateDownloading) {
+                    LinearProgressIndicator(
+                        progress = { state.updateProgress / 100f },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                        color = EyedAccent,
+                        trackColor = Color.White.copy(0.08f)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onCheckUpdate,
+                        enabled = !state.updateChecking && !state.updateDownloading,
+                        colors = ButtonDefaults.buttonColors(containerColor = EyedSurface2),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(if (state.updateChecking) "Buscando…" else "Buscar", color = EyedText)
+                    }
+                    Button(
+                        onClick = onInstallUpdate,
+                        enabled = state.update?.available == true && !state.updateDownloading,
+                        colors = ButtonDefaults.buttonColors(containerColor = EyedAccent, contentColor = Color(0xFF04201A)),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Instalar")
+                    }
+                }
+                if (state.update?.available == true) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(state.update.notes, color = EyedMuted, fontSize = 12.sp)
+                }
             }
         }
-        GlassCard {
-            Text(state.displayName, color = Color.White, fontWeight = FontWeight.Medium)
-            Text("Sesión owner activa", color = EyedMuted, fontSize = 12.sp)
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = onLogout, colors = ButtonDefaults.buttonColors(containerColor = EyedDanger), shape = RoundedCornerShape(999.dp)) {
-                Text("Cerrar sesión")
+        item {
+            SurfaceCard {
+                Text("API", fontWeight = FontWeight.SemiBold, color = EyedText)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(value = api, onValueChange = { api = it }, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = { onSaveApi(api) },
+                    colors = ButtonDefaults.buttonColors(containerColor = EyedAccent, contentColor = Color(0xFF04201A)),
+                    shape = RoundedCornerShape(14.dp)
+                ) { Text("Guardar API") }
+            }
+        }
+        item {
+            SurfaceCard {
+                Text(state.displayName, color = EyedText, fontWeight = FontWeight.Medium)
+                Text("Sesión owner activa", color = EyedMuted, fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = onLogout,
+                    colors = ButtonDefaults.buttonColors(containerColor = EyedDanger),
+                    shape = RoundedCornerShape(14.dp)
+                ) { Text("Cerrar sesión") }
             }
         }
     }

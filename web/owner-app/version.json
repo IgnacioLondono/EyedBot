@@ -1,16 +1,16 @@
 {
   "name": "EyedOwner",
-  "version": "2.1.1",
-  "build": 15,
+  "version": "2.2.1",
+  "build": 17,
   "channel": "stable",
-  "releasedAt": "2026-12-18T00:25:08-03:00",
-  "notes": "Audio en vivo con volumen y segundo plano; UI monitor mejorada; fix temp-roles en panel.",
-  "minApkBuild": 14,
+  "releasedAt": "2026-12-18T00:31:43-03:00",
+  "notes": "Audio limpio con mezcla, UI rediseñada (cian/carbón) y actualizaciones desde la app.",
+  "minApkBuild": 16,
   "forceReload": true,
   "apk": {
     "packageId": "me.eyedcomun.eyedowner",
-    "versionName": "2.1.0",
-    "versionCode": 14,
+    "versionName": "2.2.0",
+    "versionCode": 16,
     "url": "/owner-app/eyedbot-owner.apk"
   }
 }

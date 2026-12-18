@@ -4,10 +4,13 @@ import android.app.Application
 import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import me.eyedcomun.eyedowner.BuildConfig
 import me.eyedcomun.eyedowner.EyedOwnerApp
 import me.eyedcomun.eyedowner.data.ApiClient
 import me.eyedcomun.eyedowner.data.ApiException
@@ -18,6 +21,8 @@ import me.eyedcomun.eyedowner.data.GuildItem
 import me.eyedcomun.eyedowner.data.LogItem
 import me.eyedcomun.eyedowner.data.RegistryUser
 import me.eyedcomun.eyedowner.data.StatsResponse
+import me.eyedcomun.eyedowner.update.AppUpdater
+import me.eyedcomun.eyedowner.update.UpdateInfo
 import me.eyedcomun.eyedowner.voice.VoiceMonitorService
 
 data class UiState(
@@ -40,22 +45,36 @@ data class UiState(
     val bots: List<BotItem> = emptyList(),
     val guildControls: List<GuildControlItem> = emptyList(),
     val logs: List<LogItem> = emptyList(),
-    val apiBase: String = ""
+    val apiBase: String = "",
+    val localVersion: String = BuildConfig.VERSION_NAME,
+    val localVersionCode: Int = BuildConfig.VERSION_CODE,
+    val update: UpdateInfo? = null,
+    val updateChecking: Boolean = false,
+    val updateDownloading: Boolean = false,
+    val updateProgress: Int = 0
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val session = EyedOwnerApp.instance.sessionStore
     private val api = ApiClient(session)
+    private val updater = AppUpdater(app, session)
 
     private val _state = MutableStateFlow(UiState(apiBase = session.apiBase))
     val state: StateFlow<UiState> = _state
 
     init {
         viewModelScope.launch { bootstrap() }
+        viewModelScope.launch {
+            while (isActive) {
+                runCatching { checkUpdates(silent = true) }
+                delay(5 * 60_000L)
+            }
+        }
     }
 
     private suspend fun bootstrap() {
         _state.update { it.copy(booting = true, apiBase = session.apiBase) }
+        checkUpdates(silent = true)
         if (!session.isLoggedIn()) {
             _state.update { it.copy(booting = false, loggedIn = false, message = "Inicia sesión con Discord") }
             return
@@ -91,9 +110,56 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun logout() {
-        getApplication<Application>().stopService(Intent(getApplication(), VoiceMonitorService::class.java).setAction(VoiceMonitorService.ACTION_STOP))
+        getApplication<Application>().stopService(
+            Intent(getApplication(), VoiceMonitorService::class.java).setAction(VoiceMonitorService.ACTION_STOP)
+        )
         session.clear()
         _state.value = UiState(booting = false, loggedIn = false, apiBase = session.apiBase, message = "Sesión cerrada")
+    }
+
+    fun checkUpdates(silent: Boolean = false) = viewModelScope.launch {
+        if (!silent) _state.update { it.copy(updateChecking = true) }
+        try {
+            val info = updater.check()
+            _state.update {
+                it.copy(
+                    update = info,
+                    updateChecking = false,
+                    message = when {
+                        silent -> it.message
+                        info.available -> "Hay una actualización (${info.versionName})"
+                        else -> "Ya tienes la última versión"
+                    }
+                )
+            }
+        } catch (e: Exception) {
+            _state.update {
+                it.copy(
+                    updateChecking = false,
+                    message = if (silent) it.message else (e.message ?: "No se pudo buscar actualización")
+                )
+            }
+        }
+    }
+
+    fun installUpdate() = viewModelScope.launch {
+        val info = _state.value.update ?: return@launch
+        if (!info.available) return@launch
+        _state.update { it.copy(updateDownloading = true, updateProgress = 0, message = "Descargando actualización…") }
+        try {
+            val file = updater.download(info.apkUrl) { progress ->
+                _state.update { it.copy(updateProgress = progress) }
+            }
+            _state.update { it.copy(updateDownloading = false, updateProgress = 100, message = "Instala la actualización") }
+            updater.install(file)
+        } catch (e: Exception) {
+            _state.update {
+                it.copy(
+                    updateDownloading = false,
+                    message = e.message ?: "No se pudo actualizar"
+                )
+            }
+        }
     }
 
     private suspend fun refreshMe() {
@@ -184,7 +250,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleDeaf() = viewModelScope.launch {
         val next = !_state.value.selfDeaf
         runCatching { api.selfDeaf(next) }
-            .onSuccess { status -> _state.update { it.copy(selfDeaf = status.selfDeaf, message = if (status.selfDeaf) "Bot ensordecido" else "Bot escuchando") } }
+            .onSuccess { status ->
+                _state.update {
+                    it.copy(
+                        selfDeaf = status.selfDeaf,
+                        message = if (status.selfDeaf) "Bot ensordecido" else "Bot escuchando"
+                    )
+                }
+            }
             .onFailure { err -> _state.update { it.copy(message = err.message ?: "No se pudo cambiar deaf") } }
     }
 
