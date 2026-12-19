@@ -8,11 +8,35 @@ const LISTENER_GRACE_MS = 45_000;
 /** Con varios hablantes los ráfagas de PCM crecen rápido; 2.5 MiB da margen sin bloquear el event loop. */
 const MAX_BUFFERED_AUDIO_BYTES = 2560 * 1024;
 const SOFT_BUFFERED_AUDIO_BYTES = 1800 * 1024;
+const MAX_LISTENERS = 8;
+
+function normalizeIp(raw) {
+    const value = String(raw || '').trim().toLowerCase();
+    if (!value) return '';
+    if (value.startsWith('::ffff:')) return value.slice(7);
+    return value;
+}
+
+function clientIp(request) {
+    const forwarded = String(request.headers['x-forwarded-for'] || '')
+        .split(',')[0]
+        .trim();
+    const realIp = String(request.headers['x-real-ip'] || '').trim();
+    return normalizeIp(forwarded || realIp || request.socket?.remoteAddress || '');
+}
 
 function attachVoiceMonitorWebSocket(httpServer, voiceMonitor) {
     const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
     const tickets = new Map();
     let stopGraceTimer = null;
+
+    function openClients() {
+        return [...wss.clients].filter((client) => client.readyState === WebSocket.OPEN);
+    }
+
+    function hasOpenListeners() {
+        return openClients().length > 0;
+    }
 
     function clearStopGrace() {
         if (stopGraceTimer) {
@@ -25,8 +49,7 @@ function attachVoiceMonitorWebSocket(httpServer, voiceMonitor) {
         clearStopGrace();
         stopGraceTimer = setTimeout(() => {
             stopGraceTimer = null;
-            const hasOpen = [...wss.clients].some((client) => client.readyState === WebSocket.OPEN);
-            if (!hasOpen) {
+            if (!hasOpenListeners()) {
                 void voiceMonitor.stop('panel_disconnected');
             }
         }, LISTENER_GRACE_MS);
@@ -80,7 +103,18 @@ function attachVoiceMonitorWebSocket(httpServer, voiceMonitor) {
             socket.destroy();
             return;
         }
-        if ([...wss.clients].some((client) => client.readyState === WebSocket.OPEN)) {
+
+        const ip = clientIp(request);
+        const current = openClients();
+        // Misma IP: reemplaza la sesión anterior (recarga / reconexión).
+        for (const existing of current) {
+            if (ip && existing.clientIp === ip) {
+                try { existing.close(4000, 'replaced'); } catch { existing.terminate(); }
+            }
+        }
+
+        const remaining = openClients().filter((client) => client.readyState === WebSocket.OPEN);
+        if (remaining.length >= MAX_LISTENERS) {
             socket.write('HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n');
             socket.destroy();
             return;
@@ -88,6 +122,7 @@ function attachVoiceMonitorWebSocket(httpServer, voiceMonitor) {
 
         wss.handleUpgrade(request, socket, head, (client) => {
             client.userId = record.userId;
+            client.clientIp = ip;
             wss.emit('connection', client);
         });
     });
@@ -112,7 +147,7 @@ function attachVoiceMonitorWebSocket(httpServer, voiceMonitor) {
 
         const onGone = () => {
             detach();
-            scheduleStopWhenNoListeners();
+            if (!hasOpenListeners()) scheduleStopWhenNoListeners();
         };
         client.once('close', onGone);
         client.once('error', onGone);
@@ -120,6 +155,7 @@ function attachVoiceMonitorWebSocket(httpServer, voiceMonitor) {
 
     return {
         issueTicket,
+        hasOpenListeners,
         close: () => {
             clearStopGrace();
             wss.close();

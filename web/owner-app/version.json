@@ -1,10 +1,10 @@
 {
   "name": "EyedOwner",
   "version": "2.3.0",
-  "build": 21,
+  "build": 22,
   "channel": "stable",
-  "releasedAt": "2026-12-18T22:55:00-03:00",
-  "notes": "Audio en vivo: colas por hablante y reproducción continua sin recortes.",
+  "releasedAt": "2026-12-19T00:19:00-03:00",
+  "notes": "Audio en vivo: se puede escuchar a la vez desde dispositivos con IP distinta.",
   "minApkBuild": 20,
   "forceReload": true,
   "apk": {

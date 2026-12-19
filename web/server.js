@@ -3330,6 +3330,14 @@ app.post('/api/owner/voice-monitor/start', requireOwner, async (req, res) => {
 
 app.post('/api/owner/voice-monitor/stop', requireOwner, async (req, res) => {
     try {
+        // Si otro dispositivo sigue escuchando, solo suelta a este cliente.
+        if (voiceMonitorWebSocket?.hasOpenListeners?.()) {
+            return res.json({
+                ...voiceMonitor.getStatus(),
+                stopped: false,
+                listenersRemain: true
+            });
+        }
         await voiceMonitor.stop('panel_stop');
         return res.json({ active: false, stopped: true });
     } catch (error) {

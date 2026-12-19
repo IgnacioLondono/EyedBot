@@ -668,8 +668,8 @@ async function stopListening() {
   setPill(document.getElementById('listenPill'), '', 'Detenido');
   document.getElementById('levelMeter').style.width = '0%';
   try {
-    await api('/api/owner/voice-monitor/stop', { method: 'POST', body: '{}' });
-    showToast('Monitor detenido');
+    const result = await api('/api/owner/voice-monitor/stop', { method: 'POST', body: '{}' });
+    showToast(result?.listenersRemain ? 'Dejaste de escuchar. El audio sigue en otros dispositivos.' : 'Monitor detenido');
   } catch (error) {
     showToast(error.message);
   }
