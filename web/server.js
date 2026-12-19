@@ -481,17 +481,35 @@ function envValue(name, fallback = '') {
 
 const CLIENT_ID = envValue('CLIENT_ID') || envValue('DISCORD_CLIENT_ID');
 const CLIENT_SECRET = envValue('CLIENT_SECRET') || envValue('DISCORD_CLIENT_SECRET');
-const OWNER_DISCORD_IDS = (() => {
-    const raw = [
-        envValue('WEB_OWNER_DISCORD_ID'),
-        envValue('WEB_OWNER_DISCORD_IDS')
-    ].filter(Boolean).join(',');
+const OWNER_IDS_FILE = path.join(__dirname, '..', 'data', 'web-owner-discord-ids.json');
 
-    return raw
+function parseDiscordIdList(raw) {
+    return String(raw || '')
         .split(',')
         .map((value) => String(value || '').trim().replace(/^['"]+|['"]+$/g, ''))
         .filter(Boolean);
-})();
+}
+
+function readOwnerDiscordIds() {
+    const ids = parseDiscordIdList([
+        envValue('WEB_OWNER_DISCORD_ID'),
+        envValue('WEB_OWNER_DISCORD_IDS')
+    ].filter(Boolean).join(','));
+
+    try {
+        if (fs.existsSync(OWNER_IDS_FILE)) {
+            const parsed = JSON.parse(fs.readFileSync(OWNER_IDS_FILE, 'utf8'));
+            const extra = Array.isArray(parsed) ? parsed : parsed?.ids;
+            if (Array.isArray(extra)) ids.push(...parseDiscordIdList(extra.join(',')));
+        }
+    } catch (error) {
+        console.warn('No se pudo leer propietarios extra:', error?.message || error);
+    }
+
+    return [...new Set(ids)];
+}
+
+const OWNER_DISCORD_IDS = readOwnerDiscordIds();
 const PREMIUM_DISCORD_IDS = (() => {
     const raw = envValue('WEB_PREMIUM_DISCORD_IDS', '399740358101303316');
 
@@ -1392,7 +1410,7 @@ const PERMISSION_MANAGE_CHANNELS = 0x10n;
 function isOwnerUser(user = null) {
     const userId = String(user?.id || '').trim();
     if (!userId) return false;
-    return OWNER_DISCORD_IDS.includes(userId);
+    return readOwnerDiscordIds().includes(userId);
 }
 
 function isOwnerModeEnabled(req) {
