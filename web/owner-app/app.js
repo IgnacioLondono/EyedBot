@@ -402,18 +402,10 @@ function createAudioEngine() {
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   const ctx = new AudioCtx({ sampleRate: SAMPLE_RATE });
   const master = ctx.createGain();
-  // Un poco por debajo de 1 para dejar margen al compresor y evitar saturación.
-  master.gain.value = 0.82;
-  const compressor = ctx.createDynamicsCompressor();
-  compressor.threshold.value = -18;
-  compressor.knee.value = 18;
-  compressor.ratio.value = 3.5;
-  compressor.attack.value = 0.008;
-  compressor.release.value = 0.18;
+  master.gain.value = 1;
   const dest = ctx.createMediaStreamDestination();
-  master.connect(compressor);
-  compressor.connect(dest);
-  compressor.connect(ctx.destination);
+  master.connect(dest);
+  master.connect(ctx.destination);
 
   const keepOsc = ctx.createOscillator();
   const keepGain = ctx.createGain();
@@ -433,9 +425,7 @@ function createAudioEngine() {
     const channel = buffer.getChannelData(0);
     let localPeak = 0;
     for (let i = 0; i < int16.length; i += 1) {
-      // Soft clip en cliente por si llega un pico residual.
-      const raw = int16[i] / 32768;
-      const sample = Math.tanh(raw * 0.95) / 0.95;
+      const sample = int16[i] / 32768;
       channel[i] = sample;
       const abs = Math.abs(sample);
       if (abs > localPeak) localPeak = abs;
@@ -446,8 +436,7 @@ function createAudioEngine() {
     src.buffer = buffer;
     src.connect(master);
     const now = ctx.currentTime;
-    // Buffer un poco más largo → menos clics por jitter de red.
-    if (nextTime < now + 0.05) nextTime = now + 0.05;
+    if (nextTime < now + 0.02) nextTime = now + 0.02;
     src.start(nextTime);
     nextTime += buffer.duration;
   }

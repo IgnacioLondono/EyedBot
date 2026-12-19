@@ -10,14 +10,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /**
- * Reproduce el stream continuo del voice-monitor (frames ~20 ms @ 48 kHz mono,
- * ya mezclados en el servidor, con silencio de relleno).
+ * Cola de paquetes PCM 48 kHz mono (como el panel web):
+ * preroll para evitar cortes, sin boost ni soft-clip que coloreen el sonido.
  */
 class PcmPlayer(
     private val sampleRate: Int = 48_000
 ) {
     private val running = AtomicBoolean(false)
-    private val queue = ArrayBlockingQueue<ShortArray>(256)
+    private val queue = ArrayBlockingQueue<ShortArray>(512)
     private var track: AudioTrack? = null
     private var thread: Thread? = null
 
@@ -31,7 +31,7 @@ class PcmPlayer(
             sampleRate,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(sampleRate / 2 * 2)
+        ).coerceAtLeast(sampleRate / 4 * 2)
         track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -47,7 +47,7 @@ class PcmPlayer(
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build()
             )
-            .setBufferSizeInBytes(minBuf * 3)
+            .setBufferSizeInBytes(minBuf * 4)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
             .also {
@@ -56,33 +56,37 @@ class PcmPlayer(
             }
 
         thread = Thread({
-            // Preroll corto: el servidor ya manda reloj continuo con silencio.
-            while (running.get() && queue.size < 3) {
-                try {
-                    Thread.sleep(5)
-                } catch (_: InterruptedException) {
-                    return@Thread
-                }
-            }
+            var primed = false
+            val prerollPackets = 5 // ~100 ms si llegan paquetes de ~20 ms
             while (running.get()) {
+                if (!primed) {
+                    if (queue.size < prerollPackets) {
+                        try {
+                            Thread.sleep(5)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                        continue
+                    }
+                    primed = true
+                }
                 val chunk = try {
-                    queue.poll(60, TimeUnit.MILLISECONDS)
+                    queue.poll(40, TimeUnit.MILLISECONDS)
                 } catch (_: InterruptedException) {
                     break
-                } ?: continue
+                }
+                if (chunk == null) {
+                    // Underrun breve: no escribimos silencio (evita “clicks”).
+                    continue
+                }
                 var peak = 0
                 for (s in chunk) peak = maxOf(peak, abs(s.toInt()))
-                level = level * 0.8f + (peak / 32768f) * 0.2f
+                level = level * 0.75f + (peak / 32768f) * 0.25f
                 val t = track ?: continue
                 if (t.playState != AudioTrack.PLAYSTATE_PLAYING) {
                     runCatching { t.play() }
                 }
-                var offset = 0
-                while (offset < chunk.size && running.get()) {
-                    val written = t.write(chunk, offset, chunk.size - offset, AudioTrack.WRITE_BLOCKING)
-                    if (written <= 0) break
-                    offset += written
-                }
+                t.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING)
             }
         }, "eyed-pcm-out").also {
             it.isDaemon = true
@@ -106,6 +110,7 @@ class PcmPlayer(
             out[i] = ((hi shl 8) or lo).toShort()
             i++
         }
+        // Si hay presión, descarta el más viejo para no acumular latencia.
         while (!queue.offer(out)) {
             queue.poll()
         }

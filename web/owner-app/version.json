@@ -1,10 +1,10 @@
 {
   "name": "EyedOwner",
   "version": "2.3.0",
-  "build": 20,
+  "build": 21,
   "channel": "stable",
-  "releasedAt": "2026-12-18T00:39:01-03:00",
-  "notes": "Audio mezclado en servidor (stream continuo 48kHz). Debería sonar limpio.",
+  "releasedAt": "2026-12-18T22:55:00-03:00",
+  "notes": "Audio en vivo: colas por hablante y reproducción continua sin recortes.",
   "minApkBuild": 20,
   "forceReload": true,
   "apk": {

@@ -37,15 +37,13 @@ function createVoiceMonitor({
     let active = null;
     let starting = false;
 
-    // Mezcla por ventana de 20 ms: varios hablantes se suman en el mismo frame.
-    const mixAccum = new Float64Array(MIX_FRAME_SAMPLES);
-    let mixDirty = false;
+    // Cola PCM por hablante + reloj 20 ms. Evita que ráfagas se pisen en una sola ventana.
+    const mixAccum = new Int32Array(MIX_FRAME_SAMPLES);
+    const speakerQueues = new Map();
     let mixTimer = null;
+    let mixNextAt = 0n;
     let lastSpeakingIds = [];
-    /** Ganancia automática suave para evitar clipping metálico al mezclar. */
-    let mixAutoGain = 0.85;
-    const MIX_TARGET_PEAK = 0.72; // ~ -2.8 dBFS
-    const MIX_SOFT_KNEE = 0.92;
+    const SPEAKER_QUEUE_CAPACITY = MIX_FRAME_SAMPLES * 12; // ~240 ms
 
     function sendControl(payload) {
         const encoded = JSON.stringify(payload);
@@ -61,27 +59,54 @@ function createVoiceMonitor({
         for (const listener of listeners) listener(frame, true);
     }
 
-    function softLimitSample(sample) {
-        // Soft clip tanh: evita el "crujido" del hard-clamp a ±32767.
-        const x = sample / 32768;
-        const limited = Math.tanh(x * MIX_SOFT_KNEE) / MIX_SOFT_KNEE;
-        const out = Math.round(limited * 32767);
-        if (out > 32767) return 32767;
-        if (out < -32768) return -32768;
-        return out;
+    function clamp16(sample) {
+        if (sample > 32767) return 32767;
+        if (sample < -32768) return -32768;
+        return sample;
+    }
+
+    function createSpeakerQueue() {
+        return {
+            data: new Int16Array(SPEAKER_QUEUE_CAPACITY),
+            read: 0,
+            write: 0,
+            filled: 0
+        };
+    }
+
+    function queuePush(queue, sample) {
+        if (queue.filled >= queue.data.length) {
+            // Mantén latencia acotada: descarta lo más viejo.
+            queue.read = (queue.read + 1) % queue.data.length;
+            queue.filled -= 1;
+        }
+        queue.data[queue.write] = sample;
+        queue.write = (queue.write + 1) % queue.data.length;
+        queue.filled += 1;
+    }
+
+    function queuePull(queue) {
+        if (queue.filled <= 0) return 0;
+        const sample = queue.data[queue.read];
+        queue.read = (queue.read + 1) % queue.data.length;
+        queue.filled -= 1;
+        return sample;
     }
 
     function enqueuePcmToMix(speakerId, pcm) {
         if (!Buffer.isBuffer(pcm) || pcm.length < 2) return;
-        const samples = Math.min(MIX_FRAME_SAMPLES, pcm.length / 2);
-        // Atenuación ligera por stream para que N hablantes no saturen de golpe.
-        const streamGain = 0.92;
-        for (let i = 0; i < samples; i += 1) {
-            mixAccum[i] += pcm.readInt16LE(i * 2) * streamGain;
+        const id = speakerId | 0;
+        let queue = speakerQueues.get(id);
+        if (!queue) {
+            queue = createSpeakerQueue();
+            speakerQueues.set(id, queue);
         }
-        mixDirty = true;
-        if (speakerId > 0 && !lastSpeakingIds.includes(speakerId)) {
-            lastSpeakingIds.push(speakerId);
+        const samples = pcm.length / 2;
+        for (let i = 0; i < samples; i += 1) {
+            queuePush(queue, pcm.readInt16LE(i * 2));
+        }
+        if (id > 0 && !lastSpeakingIds.includes(id)) {
+            lastSpeakingIds.push(id);
             if (lastSpeakingIds.length > 12) lastSpeakingIds.shift();
         }
     }
@@ -89,31 +114,18 @@ function createVoiceMonitor({
     function flushMixFrame() {
         if (!listeners.size) return;
         const out = Buffer.allocUnsafe(MIX_FRAME_SAMPLES * 2);
-        if (mixDirty) {
-            let peak = 0;
+        mixAccum.fill(0);
+        for (const [id, queue] of speakerQueues) {
+            if (!queue.filled) {
+                speakerQueues.delete(id);
+                continue;
+            }
             for (let i = 0; i < MIX_FRAME_SAMPLES; i += 1) {
-                const abs = Math.abs(mixAccum[i]);
-                if (abs > peak) peak = abs;
+                mixAccum[i] += queuePull(queue);
             }
-            const peakNorm = peak / 32768;
-            if (peakNorm > 0.001) {
-                const desired = Math.min(1, MIX_TARGET_PEAK / peakNorm);
-                // Ataque rápido / release lento → suena más natural.
-                const alpha = desired < mixAutoGain ? 0.35 : 0.08;
-                mixAutoGain += (desired - mixAutoGain) * alpha;
-                mixAutoGain = Math.max(0.25, Math.min(1.05, mixAutoGain));
-            } else {
-                mixAutoGain += (0.85 - mixAutoGain) * 0.05;
-            }
-
-            for (let i = 0; i < MIX_FRAME_SAMPLES; i += 1) {
-                out.writeInt16LE(softLimitSample(mixAccum[i] * mixAutoGain), i * 2);
-                mixAccum[i] = 0;
-            }
-            mixDirty = false;
-        } else {
-            out.fill(0);
-            mixAutoGain += (0.85 - mixAutoGain) * 0.02;
+        }
+        for (let i = 0; i < MIX_FRAME_SAMPLES; i += 1) {
+            out.writeInt16LE(clamp16(mixAccum[i]), i * 2);
         }
         // speakerId 0 = mezcla del canal (stream continuo, incluye silencio).
         sendPcmFrame(0, out);
@@ -123,24 +135,42 @@ function createVoiceMonitor({
         }
     }
 
-    function ensureMixClock() {
-        if (mixTimer || !listeners.size) return;
-        mixTimer = setInterval(flushMixFrame, MIX_INTERVAL_MS);
+    function scheduleMixTick() {
+        if (!listeners.size) return;
+        const now = process.hrtime.bigint();
+        if (!mixNextAt) mixNextAt = now;
+        mixNextAt += BigInt(MIX_INTERVAL_MS) * 1_000_000n;
+        let delayMs = Number(mixNextAt - now) / 1e6;
+        if (delayMs < -MIX_INTERVAL_MS * 2) {
+            // Reloj atrasado: resincroniza sin ráfaga de frames.
+            mixNextAt = now;
+            delayMs = 0;
+        }
+        mixTimer = setTimeout(() => {
+            flushMixFrame();
+            scheduleMixTick();
+        }, Math.max(1, delayMs));
         mixTimer.unref?.();
     }
 
+    function ensureMixClock() {
+        if (mixTimer || !listeners.size) return;
+        mixNextAt = 0n;
+        scheduleMixTick();
+    }
+
     function stopMixClock() {
-        if (!mixTimer) return;
-        clearInterval(mixTimer);
-        mixTimer = null;
+        if (mixTimer) {
+            clearTimeout(mixTimer);
+            mixTimer = null;
+        }
+        mixNextAt = 0n;
         mixAccum.fill(0);
-        mixDirty = false;
+        speakerQueues.clear();
         lastSpeakingIds = [];
     }
 
     function sendAudio(speakerId, pcm) {
-        // Ya no enviamos tramas crudas por hablante (suenan mal en clientes).
-        // Acumulamos en la mezcla de 20 ms.
         enqueuePcmToMix(speakerId, pcm);
     }
 
